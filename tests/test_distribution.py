@@ -184,6 +184,31 @@ class PortableDistributionTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(json.loads(completed.stdout)["provider"], "simulated-demo")
 
+    def test_source_and_portable_preserve_identical_recorded_json_and_csv(self):
+        from test_cli_adversarial import recorded_fixture
+
+        recording = self.root / "source parity recording.jsonl"
+        recording.write_text("".join(json.dumps(row, ensure_ascii=True) + "\n" for row in recorded_fixture()), encoding="ascii")
+        results = []
+        for index, executable in enumerate((ROOT / "hwinfo-term.py", self.extracted / "hwinfo-term.pyz", self.extracted / "hwinfo-term.py")):
+            prefix = [sys.executable, "-I", str(executable), "--replay", str(recording)]
+            snapshot = subprocess.run([*prefix, "--once", "--json"], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=20)
+            summary = subprocess.run([*prefix, "--summary", "--json"], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=20)
+            destination = self.root / f"parity {index}.csv"
+            export = subprocess.run([*prefix, "--export-csv", str(destination)], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=20)
+            for operation in (snapshot, summary, export):
+                self.assertEqual(operation.returncode, 0, operation.stderr)
+            document = json.loads(snapshot.stdout)
+            self.assertEqual(document["source_state"], "unavailable")
+            self.assertEqual(document["source_error"], "provider stopped")
+            self.assertEqual(document["readings"][0]["sensor"], "CPU 温度")
+            self.assertEqual(document["readings"][0]["value"], 70.0)
+            self.assertTrue(document["historical"])
+            self.assertEqual(document["provider"], "HWiNFO-SM2")
+            results.append((snapshot.stdout, summary.stdout, destination.read_bytes()))
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(results[0], results[2])
+
     @unittest.skipUnless(os.name == "nt", "requires native Windows command processor")
     def test_windows_launcher_supports_spaces_and_preserves_exit_code(self):
         launcher = self.extracted / "Start-HWiNFOterm.cmd"

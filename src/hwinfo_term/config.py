@@ -32,6 +32,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "history_chart_rows": {},
     "history_chart_styles": {},
     "history_show_averages": False,
+    "history_x_axis": "samples",
+    "history_chart_seconds": 60,
     "history_initialized": False,
     "history_columns": 3,
     "history_column_widths": [],
@@ -89,7 +91,7 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
 
     if raw.get("version") != 1:
         error = "Unrecognised config version; only recognised settings were recovered"
-    for key in ("poll_interval", "stale_after", "history_seconds"):
+    for key in ("poll_interval", "stale_after", "history_seconds", "history_chart_seconds"):
         try:
             value = float(raw.get(key, cfg[key]))
             if value != value or value in (float("inf"), float("-inf")):
@@ -98,8 +100,10 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
                 cfg[key] = min(5.0, max(0.25, value))
             elif key == "stale_after":
                 cfg[key] = min(120.0, max(1.0, value))
-            else:
+            elif key == "history_seconds":
                 cfg[key] = int(min(86_400, max(30, value)))
+            else:
+                cfg[key] = int(min(86_400, max(10, value)))
         except (TypeError, ValueError, OverflowError):
             if key in raw:
                 error = error or f"Invalid {key}; its default is active"
@@ -125,6 +129,8 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
         cfg["sensor_kind"] = raw["sensor_kind"] or "all"
     if isinstance(raw.get("sensor_pinned_only"), bool):
         cfg["sensor_pinned_only"] = raw["sensor_pinned_only"]
+    if raw.get("history_x_axis") in ("samples", "time"):
+        cfg["history_x_axis"] = raw["history_x_axis"]
     try:
         cfg["history_columns"] = min(6, max(1, int(raw.get("history_columns", cfg["history_columns"]))))
     except (TypeError, ValueError, OverflowError):

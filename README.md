@@ -38,13 +38,14 @@ The archive includes a SHA-256 manifest of every application module and payload 
 - Set each tracked metric's history chart height from 1–8 rows with `,` and `.` and cycle its Block (default), Stem, or Point presentation with `;`. Settings persist per metric.
 - History charts include a slim right-side readout for the visible Y-axis peak and recorded maximum. Press `A` on History, Recent, Cards, or the focused dashboard History tile to show or hide 1-minute and 5-minute rolling averages; averages appear after each full window has been collected.
 - History colours map each chart's current visible value range across the full theme LUT, independently of chart height.
+- Choose observation-based Samples charts or elapsed-time bins with `Z`, and zoom the Time span with `{` / `}`. Time bins retain brief min/max spikes, leave missing intervals empty and mark explicit source interruptions with `!`.
 - Add Above or Below hysteresis watches with separate trigger and rearm values and an optional continuous duration. Edit or pause existing watches; fan watches default to Below. Pending durations restart after source interruptions or missed observations; active watches retain their state until a fresh reading reaches the rearm threshold. Unit or reading-kind changes require review before evaluation resumes. Watch state and a bounded event log persist locally.
 - Reorder, hide, restore, focus, and maximize tiles. Drag the one-cell split dividers or adjust them from the keyboard. Small terminals switch to a focused-tile view.
 - A command palette exposes application actions to both keyboard and pointer users. Clickable tabs, tile controls, sensor rows, modal actions, SGR mouse support, and local wheel scrolling are available in Windows Terminal.
 - `F3` exposes polling, stale detection, history, colour, ASCII and mouse settings in a transactional panel; changes apply while monitoring. `Ctrl+R` requests an immediate live source retry.
 - Declarative semantic themes, including Cyberwave and Corrosion, deterministic colour-depth fallback, ASCII mode, monochrome mode, and a LUTEXskin-inspired 256-entry palette composer with anchor stops, sRGB/linear interpolation, cyclic palettes, exact hex editing, and seeded variation. The theme LUT colours metric bars and recent-history charts.
 - One-shot CLI reads, exact sensor selection and read-only startup diagnostics for scripts and troubleshooting. Synthetic sample data is available only with the explicit `--demo` option.
-- Bounded JSONL recordings retain observations and source outages. Replay them at adjustable speed, inspect their final state without the TUI, and export spreadsheet-safe CSV. Replay is always historical, uses a separate default settings directory and never evaluates live watches.
+- Bounded JSONL recordings retain observations and source outages. Replay them at adjustable speed, inspect per-reading extrema/means/coverage and final source state without the TUI, and export spreadsheet-safe CSV. Replay is always historical, uses a separate default settings directory and never evaluates live watches.
 - Deterministic portable application ZIPs include exact-source manifests and SHA-256 checksums. No pip installation is needed to run them with Python 3.11 or newer.
 
 ## Commands
@@ -131,6 +132,8 @@ Omit `--require-clean` for a local development build; its manifest and filename 
 | `,`, `.` | Reduce or increase the selected history chart's height (1–8 rows) on Recent, Cards, or the focused dashboard history tile |
 | `;` | Cycle the selected history chart through Block, Stem, and Point styles |
 | `A` | Show or hide 1-minute and 5-minute averages in history chart readouts |
+| `Z`, `{`, `}` | Switch Samples/Time history axis, shorten/lengthen the Time span |
+| `Insert`, `Delete` | Track the selected reading in Recent, remove a focused Metrics or History entry |
 | Mouse on Cards | Click a card to assign a sensor with autocomplete; drag to reorder; double-right-click to remove |
 | `N`, `Enter`, `Delete`, `Ctrl+Up/Down` | On Cards: add, assign, remove, move the selected card |
 | `Home`, `End` | Select the first or last Cards entry |

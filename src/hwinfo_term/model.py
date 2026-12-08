@@ -60,6 +60,7 @@ class SourceStatus:
     last_read_monotonic: float | None = None
     last_change_monotonic: float | None = None
     clock_reset_count: int = 0
+    notification_error: str | None = None
 
 
 class TelemetryStore:
@@ -342,6 +343,23 @@ class TelemetryStore:
                 self._continuous_samples[key] = 0
             self._maintain_locked(at, clock)
 
+    def notify_update(self, callback: Callable[[], None] | None) -> None:
+        """Notify an observer without confusing its failure with source loss.
+
+        Observers run outside the store lock, and a failed observer never kills
+        polling. Its diagnostic remains visible until a later successful call.
+        """
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception as exc:
+            with self.lock:
+                self.status.notification_error = f"Update callback failed: {type(exc).__name__}"
+        else:
+            with self.lock:
+                self.status.notification_error = None
+
     def _refresh_stale_locked(self, now: float, clock: float) -> None:
         if self._replay_completed_clock is not None:
             return
@@ -553,14 +571,13 @@ class ReaderThread:
                 snapshot = read_snapshot()
                 self.store.ingest(snapshot)
                 failures = 0
-                if self.on_update:
-                    self.on_update()
             except SharedMemoryError as exc:
                 failures += 1
                 self.store.source_error(str(exc))
             except (OSError, ValueError, OverflowError) as exc:
                 failures += 1
                 self.store.source_error(f"Shared-memory read failed: {type(exc).__name__}")
+            self.store.notify_update(self.on_update)
             delay = min(15.0, self.interval * (2 ** min(failures, 4)))
             self._wake_event.wait(max(0.05, delay - (time.monotonic() - started)))
 
@@ -629,6 +646,5 @@ class DemoThread:
             self._wake_event.clear()
             sequence += 1
             self.store.ingest(demo_snapshot(sequence))
-            if self.on_update:
-                self.on_update()
+            self.store.notify_update(self.on_update)
             self._wake_event.wait(self.interval)

@@ -40,7 +40,7 @@ jobs:
       - name: Installed CLI smoke test
         run: python scripts/smoke_installed.py
       - name: Windows setup and source launcher
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: powershell
         run: |
           .\setup.ps1

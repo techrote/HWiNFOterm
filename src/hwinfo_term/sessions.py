@@ -263,6 +263,8 @@ class SessionReader:
                     fresh = raw.get("fresh")
                     if not isinstance(fresh, bool):
                         raise SessionError("fresh must be a boolean")
+                    if state == "stale" and fresh:
+                        raise SessionError("a stale observation cannot also be fresh")
                     yield SessionEvent(kind, elapsed, observed_at, Snapshot(poll, readings), state, fresh)
                 elif kind == "error":
                     message = _string(raw.get("message"), "source error", 8192)
@@ -433,13 +435,22 @@ class SessionSummary:
     last_state: str = "empty"
     last_error: str = ""
     sensor_keys: set[str] = field(default_factory=set)
+    statistics: list[dict[str, Any]] = field(default_factory=list)
 
 
-def inspect_session(path: Path) -> SessionSummary:
+def inspect_session(path: Path, *, include_statistics: bool = False, query: str = "", keys: tuple[str, ...] = ()) -> SessionSummary:
     """Validate the full stream without retaining every snapshot in memory."""
+    from .session_stats import SessionStatistics
+
     with SessionReader(path) as reader:
         summary = SessionSummary(reader.header)
+        analysis = SessionStatistics(reader.header.stale_after) if include_statistics else None
         for event in reader:
+            if analysis is not None:
+                try:
+                    analysis.observe(event)
+                except ValueError as exc:
+                    raise SessionError(str(exc)) from exc
             summary.elapsed = event.elapsed
             if event.snapshot is not None:
                 summary.snapshots += 1
@@ -458,6 +469,11 @@ def inspect_session(path: Path) -> SessionSummary:
             elif event.kind == "end":
                 summary.reason = event.reason
         summary.complete = reader.complete
+        if analysis is not None:
+            terms, selected = compile_query(query), set(keys)
+            allowed = {identity for identity, value in analysis.series.items()
+                       if (not selected or value.reading.key in selected) and matches_reading(value.reading, terms)}
+            summary.statistics = [row for row in analysis.documents() if (row["key"], row["unit"], row["kind"]) in allowed]
         return summary
 
 
@@ -542,7 +558,7 @@ class ReplayThread:
 
     def stop(self) -> None:
         self.stop_event.set()
-        if self.thread.is_alive():
+        if self.thread.is_alive() and threading.current_thread() is not self.thread:
             self.thread.join(timeout=2.0)
 
     def _run(self) -> None:
@@ -568,13 +584,12 @@ class ReplayThread:
                             self.store.source_error("REPLAY: recorded provider was stale")
                     elif event.kind == "error":
                         self.store.source_error(f"REPLAY: {event.message}")
-                    if self.on_update:
-                        self.on_update()
+                    self.store.notify_update(self.on_update)
                 self.finished = True
                 suffix = "complete" if reader.complete else "incomplete recording"
                 self.store.complete_replay(f"REPLAY ENDED · historical data · {suffix}")
+                self.store.notify_update(self.on_update)
         except (OSError, SessionError) as exc:
             self.finished = True
             self.store.source_error(f"Replay failed: {_safe_text(str(exc))}")
-            if self.on_update:
-                self.on_update()
+            self.store.notify_update(self.on_update)

@@ -59,15 +59,16 @@ For scripting, list stable keys with `--scan` and select exact keys with repeate
 .\Start-HWiNFOterm.cmd --scan
 .\Start-HWiNFOterm.cmd --demo --once --json --sensor demo:cpu_temp --sensor demo:gpu_temp
 .\Start-HWiNFOterm.cmd --demo --once --json --filter "GPU Temperature"
+.\Start-HWiNFOterm.cmd --once --json --filter "sensor:gpu kind:temperature -label:memory"
 ```
 
-The command-line `--filter` matches all plain-text words across names, labels, units, kinds and keys. When combined with `--sensor`, both constraints apply. Use stable keys for a reproducible selection when device names are similar.
+The command-line `--filter` uses the same words, quoted phrases, field prefixes and exclusions as the dashboard. A phrase must occur within a single field; it cannot accidentally join the end of a device name to the beginning of a reading label. When combined with `--sensor`, both constraints apply. Use stable keys for a reproducible selection when device names are similar.
 
 ## Arrange the dashboard and Cards
 
 The dashboard (`1`) keeps four independently managed tiles: live metrics, the catalog, history and watches. `Tab` changes focus; `M` maximizes the focused tile; `H` hides it; `R` restores hidden tiles. Drag dividers or use `[` / `]` and `-` / `=` to change their proportions. A small terminal switches to one focused tile instead of requiring a large window.
 
-Pin a selected reading with `P`. Double-clicking a sensor row also adds it to Live Metrics. Double-click a metric to add it to Recent History; its chart then appears in the Recent grid (`7`). `G` manages named Recent groups. Chart heights, styles, groups, column widths and the optional 1-minute and 5-minute averages remain adjustable.
+Pin a selected reading with `P`. Double-clicking a sensor row also adds it to Live Metrics. All pinned readings remain reachable by scrolling or keyboard selection. Double-click a metric, or press `Insert` for the selected reading, to add it to Recent History; its chart then appears in the Recent grid (`7`). `Delete` removes a focused Live Metrics or Recent/History tile entry. Recent retains up to 256 entries without evicting an older entry when a ninth is added. `G` manages named Recent groups. Chart heights, styles, groups, column widths and the optional 1-minute and 5-minute averages remain adjustable.
 
 Cards (`8`) keeps its own ordered assignments. It initially copies Recent but can then be changed independently, including showing the same reading in several slots.
 
@@ -85,6 +86,14 @@ Keyboard selection follows off-screen cards. Moving a card preserves the relativ
 
 `F2` hides or reveals the title, tabs, source row and footer. Current values continue to identify stale, unavailable or missing readings when the header is hidden. `Ctrl+P` opens the searchable command palette; `?` opens help.
 
+Help and Source pages wrap to the terminal width and scroll with arrows, `PageUp` / `PageDown`, `Home` / `End` or the wheel, including in a 40×10 terminal.
+
+### Read history in samples or elapsed time
+
+The default **Samples** chart shows observations in sequence. `Z` switches between Samples and **Time**. In Time mode, `{` and `}` zoom the visible span from 10 seconds through 24 hours; F3 also exposes the axis and span settings. Empty time bins remain empty. Bins containing several values retain their minimum/maximum envelope so a brief spike is not hidden by the final sample alone.
+
+`!` marks an explicit source interruption, missing/invalid value or stale segment, including an outage shorter than the polling interval. Charts do not interpolate those gaps. Replay uses recorded elapsed time, and the last window freezes at the end of the recording.
+
 ## Adjust monitoring without restarting
 
 `F3` opens the monitor and display settings panel. It exposes the polling interval, stale threshold, retained history duration, colour capability, ASCII rendering and mouse input.
@@ -97,6 +106,8 @@ Keyboard selection follows off-screen cards. Moving a card preserves the relativ
 | Colour | Auto, truecolour, 256 colours, 16 colours, monochrome |
 | Character set | Unicode or ASCII |
 | Mouse | Enabled or disabled |
+| Chart axis | Samples or Time |
+| Time span | 10 seconds–24 hours |
 
 Use `Up` / `Down` or `Tab` to choose a setting, `Left` / `Right` to adjust it, or type a numeric replacement. `Ctrl+A` clears a numeric field. `Enter` or `Ctrl+S` applies the entire panel; `Escape` discards uncommitted changes. Invalid values leave the current settings intact. Applying colour, ASCII or mouse settings updates the running terminal; choosing Auto keeps that preference for the next launch.
 
@@ -147,6 +158,9 @@ Session files grow with every observation. Select the needed readings and a suit
 .\Start-HWiNFOterm.cmd --replay .\captures\gaming.jsonl --summary
 .\Start-HWiNFOterm.cmd --replay .\captures\gaming.jsonl --summary --json
 
+# Focus the statistical report on temperature readings
+.\Start-HWiNFOterm.cmd --replay .\captures\gaming.jsonl --summary --json --filter "kind:temperature"
+
 # Open the recorded session in the dashboard at four times normal speed
 .\Start-HWiNFOterm.cmd --replay .\captures\gaming.jsonl --speed 4
 
@@ -158,6 +172,12 @@ Session files grow with every observation. Select the needed readings and a suit
 ```
 
 Replay speed accepts `0.1` through `100`; the default is `1`. It changes playback pacing while history, source age and rolling averages use the recording's elapsed timeline. Playback remains explicitly historical, and the final retained chart window stays available when the recording ends. The final source state is preserved: a cached successful reading does not erase an outage later in the recording. A one-shot replay includes `historical`, `recording_complete`, `source_state` and any final `source_error` alongside the last successful snapshot.
+
+The summary includes one statistics row per stable key, unit and reading kind. Each row reports observed minimum and maximum, fresh sample count, missing sample count, sample mean, time-weighted mean, covered seconds and coverage fraction. It also retains the first/last observation times and last observed value. Unit or kind changes produce separate rows, so unlike units are not averaged together.
+
+The **sample mean** weights each fresh observation equally. The **time-weighted mean** holds each fresh valid value until the next observation, source interruption or stale deadline, and averages only covered intervals. For example, 10 held for one second followed by 30 held for three seconds gives a time-weighted mean of 25 and a sample mean of 20. Missing values, outages and recovery without a fresh observation do not extend coverage. Observed extrema are calculated from this recording, independently of HWiNFO's supplied minimum/maximum fields.
+
+Coverage is measured against the complete recording duration. A reading which appears partway through the recording can therefore have partial coverage even if its subsequent source updates are healthy. A zero-duration session has observations but no invented time mean or coverage fraction. `--filter` and repeated `--sensor` select statistical rows; the report's top-level source and observation totals continue to describe the complete session.
 
 CSV is long-form: each row is one reading at one observation. Its columns identify elapsed seconds, the UTC observation time, provider, source state, freshness, stable key, sensor, label, unit, kind, current value, minimum, maximum, average and error. Outages have their own rows. Unicode labels are retained in UTF-8 with a byte-order mark for spreadsheet compatibility; text which could be treated as a spreadsheet formula is escaped. Unavailable numeric values stay blank.
 

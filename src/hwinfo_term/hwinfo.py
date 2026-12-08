@@ -68,10 +68,13 @@ class Snapshot:
 
 
 def _text(data: bytes, start: int, length: int, encoding: str | None = None) -> str:
-    raw = data[start : start + length].split(b"\0", 1)[0]
+    return _decode_text(data[start : start + length], encoding)
+
+
+def _decode_text(raw: bytes, encoding: str | None = None) -> str:
     if encoding is None:
         encoding = "mbcs" if os.name == "nt" else "latin1"
-    return raw.decode(encoding, errors="replace").strip()
+    return raw.split(b"\0", 1)[0].decode(encoding, errors="replace").strip()
 
 
 def _layout(data: bytes) -> tuple[int, int, int, int, int, int, int, int]:
@@ -141,6 +144,7 @@ def parse_mapping(data: bytes) -> Snapshot:
         raise SharedMemoryError("HWiNFO shared-memory sections are incomplete", reason="invalid_mapping")
 
     reading_format = _reading_format(reading_size)
+    has_utf8_fields = reading_size in (460, 464)
     sensors: list[tuple[int, int, str]] = []
     for index in range(sensor_count):
         base = sensor_offset + index * sensor_size
@@ -152,20 +156,17 @@ def parse_mapping(data: bytes) -> Snapshot:
     readings: dict[str, Reading] = {}
     for index in range(reading_count):
         base = reading_offset + index * reading_size
-        reading_type, sensor_index, reading_id = struct.unpack_from("<III", data, base)
+        reading_type, sensor_index, reading_id, original_label, user_label, ansi_unit, value, minimum, maximum, average = reading_format.unpack_from(data, base)
         if sensor_index >= len(sensors):
             raise SharedMemoryError("HWiNFO reading refers to an unknown sensor", reason="invalid_mapping")
         sensor_id, instance, sensor_name = sensors[sensor_index]
         key = f"{sensor_id:08x}:{instance}:{reading_id:08x}"
         if key in readings:
             raise SharedMemoryError(f"HWiNFO reported a duplicate reading identity: {key}", reason="invalid_mapping")
-        utf8_prefix = {460: READING_PACKED.size, 464: READING_ALIGNED.size}.get(reading_size)
-        has_utf8_fields = utf8_prefix == reading_format.size
         label = _text(data, base + reading_format.size, 128, "utf-8") if has_utf8_fields else ""
         unit = _text(data, base + reading_format.size + 128, 16, "utf-8") if has_utf8_fields else ""
-        label = label or _text(data, base + 140, 128) or _text(data, base + 12, 128) or key
-        unit = unit or _text(data, base + 268, 16)
-        value, minimum, maximum, average = struct.unpack_from("<dddd", data, base + reading_format.size - 32)
+        label = label or _decode_text(user_label) or _decode_text(original_label) or key
+        unit = unit or _decode_text(ansi_unit)
         readings[key] = Reading(
             key=key,
             sensor_id=sensor_id,

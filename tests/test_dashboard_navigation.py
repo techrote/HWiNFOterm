@@ -10,7 +10,7 @@ from unittest.mock import Mock
 from hwinfo_term.config import DEFAULT_CONFIG
 from hwinfo_term.hwinfo import Snapshot
 from hwinfo_term.model import demo_snapshot
-from hwinfo_term.terminal import Canvas, Event
+from hwinfo_term.terminal import Canvas, Event, cell_width
 from hwinfo_term.tui import TUIApp
 
 
@@ -143,6 +143,85 @@ class DashboardNavigationTests(unittest.TestCase):
         self.draw()
         self.assertEqual(self.app.tile_scroll["cards"], 13)
         self.assertTrue(any(hit.action == "cards_card" and hit.payload == 39 for hit in self.app.hits))
+
+    def test_all_32_pins_are_reachable_without_switching_focus(self):
+        self.app.config["pinned"] = self.keys[:32]
+        self.app.view = "dashboard"
+        self.app.focused_tile = "metrics"
+        self.app.selected_sensor = self.keys[0]
+        self.key("end")
+        records, _ = self.app.store.snapshot()
+        self.app.hits = []
+        self.app._draw_metrics_tile(Canvas(60, 12), 0, 0, 60, 12, records)
+        self.assertEqual(self.app.selected_sensor, self.keys[31])
+        self.assertEqual(self.app.focused_tile, "metrics")
+        self.assertTrue(any(hit.action == "metric_select" and hit.payload == self.keys[31] for hit in self.app.hits))
+        self.key("up")
+        self.assertEqual(self.app.selected_sensor, self.keys[30])
+        self.assertEqual(self.app.focused_tile, "metrics")
+        self.key("delete")
+        self.assertNotIn(self.keys[30], self.app.config["pinned"])
+
+    def test_saved_missing_pin_is_not_replaced_by_an_automatic_metric(self):
+        self.app.config["pinned"] = ["not:connected"]
+        records, _ = self.app.store.snapshot()
+        self.assertEqual([record.reading.key for record in self.app._featured_records(records)], ["not:connected"])
+
+    def test_history_tile_navigation_follows_its_tracked_list_and_scrolls(self):
+        self.app.view = "dashboard"
+        self.app.focused_tile = "history"
+        self.app.config["history_keys"] = self.keys[::2]
+        self.app.selected_sensor = self.keys[0]
+        self.key("down")
+        self.assertEqual(self.app.selected_sensor, self.keys[2])
+        self.assertEqual(self.app.focused_tile, "history")
+        self.key("end")
+        records, _ = self.app.store.snapshot()
+        self.app.hits = []
+        self.app._draw_history_graph(Canvas(60, 18), 0, 0, 60, 16, records, mini=True)
+        self.assertTrue(any(hit.action == "history_select" and hit.payload == self.keys[38] for hit in self.app.hits))
+
+    def test_ninth_recent_metric_does_not_evict_existing_group_members(self):
+        self.app.config["history_keys"] = self.keys[:8]
+        self.app.config["history_groups"] = [{"name": "Original", "metrics": self.keys[:8]}]
+        self.app.view = "sensors"
+        self.app.selected_sensor = self.keys[8]
+        self.key("insert")
+        self.assertEqual(len(self.app.config["history_keys"]), 9)
+        self.assertEqual(self.app.config["history_groups"][0]["metrics"], self.keys[:8])
+        self.app.view = "recent"
+        self.key("delete")
+        self.assertEqual(self.app.config["history_keys"], self.keys[:8])
+
+    def test_history_capacity_rejects_an_addition_without_destroying_assignments(self):
+        keys = [f"sensor:{index}" for index in range(256)]
+        self.app.config["history_keys"] = keys.copy()
+        self.app._add_history_metric("new:sensor")
+        self.assertEqual(self.app.config["history_keys"], keys)
+        self.assertIn("256", self.app.status_message)
+
+    def test_help_and_source_are_scrollable_in_minimum_terminal(self):
+        for view in ("source", "help"):
+            self.app.view = view
+            self.key("end")
+            canvas = Canvas(40, 10)
+            records, status = self.app.store.snapshot()
+            if view == "source":
+                self.app._draw_source_page(canvas, 40, 10, records, status)
+            else:
+                self.app._draw_help_page(canvas, 40, 10)
+            self.assertGreater(self.app.tile_scroll[view], 0)
+            self.key("home")
+            self.assertEqual(self.app.tile_scroll[view], 0)
+            self.key("down")
+            self.assertEqual(self.app.tile_scroll[view], 1)
+
+    def test_wrapped_text_preserves_wide_glyphs_and_strips_controls(self):
+        text = "CPU 温度 contrôle " + "界" * 15 + "\x1b\x07"
+        lines = self.app._wrap_info_line(text, 10)
+        self.assertTrue(all(sum(cell_width(char) for char in line) <= 10 for line in lines))
+        self.assertIn("温度", " ".join(lines))
+        self.assertNotIn("\x1b", "".join(lines))
 
 
 if __name__ == "__main__":

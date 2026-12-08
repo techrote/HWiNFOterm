@@ -16,10 +16,11 @@ from typing import Any
 from .analytics import chart_fraction, finite_mean, time_weighted_average
 from .config import HISTORY_CHART_STYLES, MAX_HISTORY_CHART_ROWS, SENSOR_QUALITIES, SENSOR_SORTS, TILES, save_config
 from .hwinfo import Reading
+from .history import HistoryColumns, HistorySamples, sample_columns, time_columns
 from .model import DemoThread, ReaderThread, SensorRecord, SourceStatus, TelemetryStore
 from .queries import compile_query, matches_reading
 from .sessions import ReplayThread
-from .terminal import Canvas, Event, TerminalSession, cell_width
+from .terminal import Canvas, Event, TerminalSession, _safe_text, cell_width
 from .theme import Theme, detect_colour_mode, make_theme, shift_anchor_hue, theme_document, theme_names
 
 
@@ -103,6 +104,9 @@ COMMANDS = [
     CommandSpec("sensor.quality_next", "Change sensor quality filter", "Sensors", ("l",), "Show all readings, available values, or unavailable/stale/missing readings."),
     CommandSpec("sensor.filter_clear", "Clear all sensor filters", "Sensors", ("ctrl+l",), "Clear the text, type, quality, and pinned-only sensor filters."),
     CommandSpec("sensor.pin_toggle", "Pin or unpin selected sensor", "Sensors", ("p",), "Add or remove a reading from dashboard metrics."),
+    CommandSpec("metrics.remove_selected", "Remove selected live metric", "Metrics", ("delete",), "Remove the selected reading from Live Metrics."),
+    CommandSpec("history.track_selected", "Track selected sensor history", "History", ("insert",), "Add the selected reading to Recent History without evicting existing metrics."),
+    CommandSpec("history.untrack_selected", "Remove selected history metric", "History", ("delete",), "Remove the selected reading from Recent History and its groups."),
     CommandSpec("metrics.toggle_bar_labels", "Toggle metric labels inside bars", "Metrics", ("b",), "Show each live metric title and value inside its bar."),
     CommandSpec("history.group_manage", "Manage recent-history groups", "History", ("g",), "Create groups and choose which recent metrics they contain."),
     CommandSpec("history.group_prev", "Previous recent-history group", "History", ("left",), "Show the previous recent-history group."),
@@ -113,6 +117,9 @@ COMMANDS = [
     CommandSpec("history.chart_rows_more", "Taller selected history chart", "History", (".",), "Show more vertical rows for the selected metric's history chart."),
     CommandSpec("history.chart_style_next", "Next selected history chart style", "History", (";",), "Cycle the selected metric through block, stem, and point charts."),
     CommandSpec("history.stats_averages_toggle", "Toggle rolling history averages", "History", ("a",), "Show or hide 1-minute and 5-minute rolling averages in chart readouts."),
+    CommandSpec("history.axis_toggle", "Switch history samples or time axis", "History", ("z",), "Toggle one sample per column and elapsed-time bins; source gaps stay marked."),
+    CommandSpec("history.zoom_in", "Shorten history time window", "History", ("{",), "Show a shorter elapsed-time chart window."),
+    CommandSpec("history.zoom_out", "Lengthen history time window", "History", ("}",), "Show a longer elapsed-time chart window."),
     CommandSpec("watch.add", "Add threshold watch", "Alerts", ("w",), "Create a hysteresis watch for the selected sensor."),
     CommandSpec("watch.edit", "Edit selected watch", "Alerts", ("enter",), "Change the trigger, rearm, duration, and direction of a watch."),
     CommandSpec("watch.toggle_enabled", "Pause or resume selected watch", "Alerts", ("space",), "Pause evaluation without treating an active watch as cleared."),
@@ -156,13 +163,17 @@ SETTINGS_FIELDS = (
     ("colour_mode", "Colour mode", "Auto, truecolour, 256, 16, or monochrome"),
     ("ascii", "ASCII display", "Use simple text borders and chart markers"),
     ("mouse", "Mouse input", "Report clicks, drags, and wheel scrolling"),
+    ("history_x_axis", "Chart X axis", "Samples or elapsed-time bins; ! marks source gaps"),
+    ("history_chart_seconds", "Chart time span", "10–86400 seconds shown by elapsed-time charts"),
 )
 NUMERIC_SETTINGS = {
     "poll_interval": (0.25, 5.0, 0.25),
     "stale_after": (1.0, 120.0, 1.0),
     "history_seconds": (30, 86_400, 60),
+    "history_chart_seconds": (10, 86_400, 10),
 }
 COLOUR_CHOICES = ("auto", "truecolor", "256", "16", "mono")
+HISTORY_TIME_WINDOWS = (10, 30, 60, 120, 300, 900, 1800, 3600, 21600, 86400)
 
 
 class TUIApp:
@@ -315,6 +326,8 @@ class TUIApp:
             "colour_mode": self.colour_preference,
             "ascii": self.ascii_only,
             "mouse": self.mouse_enabled,
+            "history_x_axis": self.config.get("history_x_axis", "samples"),
+            "history_chart_seconds": str(self.config.get("history_chart_seconds", 60)),
         }
         self.settings_index = 0
         self.settings_editing = False
@@ -337,6 +350,8 @@ class TUIApp:
         elif key == "colour_mode":
             index = COLOUR_CHOICES.index(value) if value in COLOUR_CHOICES else 0
             self.settings_draft[key] = COLOUR_CHOICES[(index + direction) % len(COLOUR_CHOICES)]
+        elif key == "history_x_axis":
+            self.settings_draft[key] = "time" if value == "samples" else "samples"
         else:
             self.settings_draft[key] = not value
         self.settings_editing = False
@@ -353,13 +368,14 @@ class TUIApp:
                 value = float(values[key])
                 if not math.isfinite(value) or not low <= value <= high:
                     raise ValueError
-                if key == "history_seconds" and not value.is_integer():
+                if key in {"history_seconds", "history_chart_seconds"} and not value.is_integer():
                     raise ValueError
-                values[key] = int(value) if key == "history_seconds" else value
+                values[key] = int(value) if key in {"history_seconds", "history_chart_seconds"} else value
             except (ValueError, TypeError, OverflowError):
                 self.settings_index = index
                 self.settings_editing = False
-                self._message(f"{label} must be {'a whole number ' if key == 'history_seconds' else ''}from {low:g} to {high:g}", 6)
+                integral = key in {"history_seconds", "history_chart_seconds"}
+                self._message(f"{label} must be {'a whole number ' if integral else ''}from {low:g} to {high:g}", 6)
                 return
         try:
             if self._terminal_session is not None:
@@ -526,6 +542,18 @@ class TUIApp:
             self._catalog_changed()
         elif command_id == "sensor.pin_toggle":
             self._toggle_pin()
+        elif command_id == "metrics.remove_selected":
+            if self.selected_sensor:
+                self._remove_metric(self.selected_sensor)
+        elif command_id == "history.track_selected":
+            if self.selected_sensor:
+                self._add_history_metric(self.selected_sensor)
+            else:
+                self._message("Select a sensor to track its history")
+        elif command_id == "history.untrack_selected":
+            key = self._selected_history_metric_key()
+            if key:
+                self._remove_history_metric(key)
         elif command_id == "metrics.toggle_bar_labels":
             self.config["metric_bar_labels"] = not bool(self.config.get("metric_bar_labels", False))
             self._save()
@@ -549,6 +577,12 @@ class TUIApp:
             self._cycle_history_chart_style()
         elif command_id == "history.stats_averages_toggle":
             self._toggle_history_averages()
+        elif command_id == "history.axis_toggle":
+            self.config["history_x_axis"] = "time" if self.config.get("history_x_axis") != "time" else "samples"
+            self._save()
+            self._message(f"History X axis: {self._history_axis_label()} · ! marks source gaps")
+        elif command_id in {"history.zoom_in", "history.zoom_out"}:
+            self._zoom_history_time(-1 if command_id == "history.zoom_in" else 1)
         elif command_id == "watch.add":
             self._open_watch_form()
         elif command_id == "watch.edit":
@@ -644,18 +678,16 @@ class TUIApp:
 
     def _add_history_metric(self, key: str) -> None:
         keys = self.config.setdefault("history_keys", [])
+        if key not in keys and len(keys) >= 256:
+            self._message("Recent History supports up to 256 metrics; remove one before adding another")
+            return
         if key in keys:
             keys.remove(key)
         keys.insert(0, key)
-        evicted = keys[8:]
-        del keys[8:]
-        if evicted:
-            for group in self.config.setdefault("history_groups", []):
-                if isinstance(group, dict) and isinstance(group.get("metrics"), list):
-                    group["metrics"] = [member for member in group["metrics"] if member not in evicted]
         self.config["history_initialized"] = True
         self.selected_sensor = key
         self.tile_scroll["history"] = 0
+        self._selection_scroll_pending.update({"history", "recent"})
         self._tile_focus("history")
         self._save()
         self._message("Metric added to Recent History")
@@ -734,6 +766,8 @@ class TUIApp:
             keys = self.config.get("cards_keys", [])
             if self.cards_selected_index is not None and 0 <= self.cards_selected_index < len(keys):
                 return keys[self.cards_selected_index]
+        elif self.view == "history":
+            return self.selected_sensor
         else:
             return None
         return self.selected_sensor if self.selected_sensor in keys else (keys[0] if keys else None)
@@ -754,6 +788,7 @@ class TUIApp:
         rows = min(MAX_HISTORY_CHART_ROWS, max(1, self._history_chart_rows(key) + delta))
         self.config.setdefault("history_chart_rows", {})[key] = rows
         self.selected_sensor = key
+        self._selection_scroll_pending.update({"history", "recent", "cards"})
         self._save()
         records, _ = self.store.snapshot()
         label = records[key].reading.label if key in records else key
@@ -1573,14 +1608,21 @@ class TUIApp:
             if key in command.keys:
                 if command.id.startswith("cards.") and self.view != "cards":
                     continue
+                if command.id == "metrics.remove_selected" and not (self.view == "dashboard" and self.focused_tile == "metrics"):
+                    continue
+                if command.id == "history.untrack_selected" and not (self.view == "recent" or (self.view == "dashboard" and self.focused_tile == "history")):
+                    continue
                 if command.id in {"watch.edit", "watch.toggle_enabled"} and self.view != "alerts" and not (self.view == "dashboard" and self.focused_tile == "alerts"):
                     continue
                 if command.id in {"sensor.sort_next", "sensor.kind_next", "sensor.pinned_only", "sensor.quality_next", "sensor.filter_clear"}:
                     if self.view != "sensors" and not (self.view == "dashboard" and self.focused_tile == "sensors"):
                         continue
-                if command.id.startswith(("history.chart_rows_", "history.chart_style_")):
+                if command.id in {"history.axis_toggle", "history.zoom_in", "history.zoom_out"}:
+                    if self.view not in {"history", "recent", "cards"} and not (self.view == "dashboard" and self.focused_tile == "history"):
+                        continue
+                elif command.id.startswith(("history.chart_rows_", "history.chart_style_")):
                     if not (
-                        self.view in {"recent", "cards"}
+                        self.view in {"recent", "cards", "history"}
                         or (self.view == "dashboard" and self.focused_tile == "history")
                     ):
                         continue
@@ -1592,7 +1634,7 @@ class TUIApp:
                         continue
                 elif command.id.startswith("history.group_") and self.view != "recent":
                     continue
-                elif command.id.startswith("history.") and self.view not in {"recent", "cards"}:
+                elif command.id.startswith("history.") and command.id not in {"history.track_selected", "history.untrack_selected"} and self.view not in {"recent", "cards"}:
                     continue
                 if self.view in {"recent", "cards"} and command.id.startswith(("layout.", "tile.")):
                     continue
@@ -1607,21 +1649,28 @@ class TUIApp:
                 return
 
     def _move_selection(self, delta: int) -> None:
+        if self.view in {"source", "help"}:
+            self.tile_scroll[self.view] = max(0, self.tile_scroll.get(self.view, 0) + delta)
+            return
         records, _ = self.store.snapshot()
-        ordered = self._ordered_records(records)
-        if (self.view == "alerts" or (self.view == "dashboard" and self.focused_tile == "alerts")) and self.config.get("watches"):
-            self.watch_index = min(max(0, self.watch_index + delta), len(self.config["watches"]) - 1)
+        if self.view == "alerts" or (self.view == "dashboard" and self.focused_tile == "alerts"):
+            self.watch_index = min(max(0, self.watch_index + delta), max(0, len(self.config.get("watches", [])) - 1))
             self._selection_scroll_pending.add("alerts")
-        elif ordered:
-            if self.selected_sensor not in [record.reading.key for record in ordered]:
-                self.selected_sensor_index = 0
-            else:
-                self.selected_sensor_index = [record.reading.key for record in ordered].index(self.selected_sensor)
-            self.selected_sensor_index = min(max(0, self.selected_sensor_index + delta), len(ordered) - 1)
+            return
+        ordered, target = self._navigation_records(records)
+        if ordered:
+            keys = [record.reading.key for record in ordered]
+            index = keys.index(self.selected_sensor) if self.selected_sensor in keys else (-1 if delta > 0 else len(keys))
+            self.selected_sensor_index = min(max(0, index + delta), len(ordered) - 1)
             self.selected_sensor = ordered[self.selected_sensor_index].reading.key
-            target = "sensors" if self.view == "sensors" or (self.view == "dashboard" and self.focused_tile == "sensors") else "history"
-            self._tile_focus(target)
-            self._selection_scroll_pending.add("sensors")
+            self._selection_scroll_pending.add(target)
+
+    def _navigation_records(self, records: dict[str, SensorRecord]) -> tuple[list[SensorRecord], str]:
+        if self.view == "dashboard" and self.focused_tile == "metrics":
+            return self._featured_records(records), "metrics"
+        if self.view == "dashboard" and self.focused_tile == "history":
+            return [self._card_record(records, key) for key in self.config.get("history_keys", [])], "history"
+        return self._ordered_records(records), "sensors"
 
     def _move_recent_selection(self, delta: int) -> None:
         keys = self._active_history_keys()
@@ -1643,7 +1692,9 @@ class TUIApp:
 
     def _move_to_boundary(self, last: bool) -> None:
         """Home/End operate on the visible view, preserving stable selection IDs."""
-        if self.view == "cards":
+        if self.view in {"source", "help"}:
+            self.tile_scroll[self.view] = 1_000_000 if last else 0
+        elif self.view == "cards":
             keys = self.config.get("cards_keys", [])
             if keys:
                 self.cards_selected_index = len(keys) - 1 if last else 0
@@ -1660,11 +1711,11 @@ class TUIApp:
             self._selection_scroll_pending.add("alerts")
         else:
             records, _ = self.store.snapshot()
-            rows = self._ordered_records(records)
+            rows, target = self._navigation_records(records)
             if rows:
                 self.selected_sensor_index = len(rows) - 1 if last else 0
                 self.selected_sensor = rows[self.selected_sensor_index].reading.key
-                self._selection_scroll_pending.add("sensors")
+                self._selection_scroll_pending.add(target)
 
     def _scroll(self, delta: int, page: bool = False, tile: str | None = None) -> None:
         target = tile or (self.focused_tile if self.view == "dashboard" else self.view)
@@ -1682,6 +1733,19 @@ class TUIApp:
                     offset = max(0, selected)
                 elif selected >= offset + capacity:
                     offset = min(max(0, total - capacity), selected - capacity + 1)
+        self.tile_scroll[target] = offset
+        return offset
+
+    def _stack_offset(self, target: str, heights: list[int], capacity: int, selected: int | None) -> int:
+        offset = min(max(0, len(heights) - 1), max(0, self.tile_scroll.get(target, 0)))
+        if target in self._selection_scroll_pending:
+            self._selection_scroll_pending.discard(target)
+            if selected is not None and 0 <= selected < len(heights):
+                offset = min(offset, selected)
+                used = sum(heights[offset:selected]) + min(capacity, heights[selected])
+                while offset < selected and used > capacity:
+                    used -= heights[offset]
+                    offset += 1
         self.tile_scroll[target] = offset
         return offset
 
@@ -2214,7 +2278,7 @@ class TUIApp:
         elif self.view == "theme":
             hints = "← → select   ↑ ↓ hue   A/X add/remove   H hex   Enter commit   Esc cancel   Ctrl+P commands" if self.theme_editing else "T next theme   E palette composer   Ctrl+P commands   Q quit"
         elif self.view == "source":
-            hints = "1 dashboard   2 sensors   3 history   7 recent   8 cards   4 alerts   5 themes   Ctrl+P commands   Q quit"
+            hints = "↑↓ / PgUp/PgDn scroll   Home/End   Ctrl+R retry   F3 settings   Ctrl+P commands   Q quit"
         else:
             hints = "1–8 navigate   ? help   Ctrl+P commands   Q quit"
         hints += "   F2 header   F3 settings"
@@ -2389,9 +2453,9 @@ class TUIApp:
         return " · ".join(parts) if parts else "all readings"
 
     def _featured_records(self, records: dict[str, SensorRecord]) -> list[SensorRecord]:
-        pinned = [records[key] for key in self.config.get("pinned", []) if key in records]
+        pinned = [self._card_record(records, key) for key in self.config.get("pinned", [])]
         if pinned:
-            return pinned[:8]
+            return pinned
         excluded = set(self.config.get("excluded_metrics", []))
         rows = [record for key, record in records.items() if key not in excluded]
         selected: list[SensorRecord] = []
@@ -2465,8 +2529,12 @@ class TUIApp:
         labels_in_bar = bool(self.config.get("metric_bar_labels", False))
         row_height = 1 if labels_in_bar else (2 if height >= 6 else 1)
         count = min(len(featured), max(1, height // row_height))
-        for index, record in enumerate(featured[:count]):
+        selected_index = next((index for index, record in enumerate(featured) if record.reading.key == self.selected_sensor), None)
+        offset = self._list_offset("metrics", len(featured), count, selected_index)
+        for index, record in enumerate(featured[offset:offset + count]):
             row_y = y + index * row_height
+            selected = record.reading.key == self.selected_sensor
+            selection_marker = ("> " if self.ascii_only else "› ") if selected else ""
             value = self._current_value(record)
             role = self._value_role(record, now)
             self._register(x, row_y, width, row_height, "metric_select", record.reading.key)
@@ -2479,12 +2547,12 @@ class TUIApp:
                 gap = 1 if value_cells < bar_width else 0
                 label_cells = max(0, bar_width - value_cells - gap)
                 if label_cells:
-                    self._put_bar_text(canvas, x, row_y, record.reading.label, label_cells, x, bar_width, completed)
+                    self._put_bar_text(canvas, x, row_y, selection_marker + record.reading.label, label_cells, x, bar_width, completed)
                 value_x = x + max(0, bar_width - value_cells)
                 self._put_bar_text(canvas, value_x, row_y, value, value_cells, x, bar_width, completed)
                 continue
             pinned = "◆ " if record.reading.key in self.config.get("pinned", []) else ""
-            name = f"{pinned}{record.reading.label}"
+            name = f"{selection_marker}{pinned}{record.reading.label}"
             value_width = min(width // 2, len(value))
             label_width = max(1, width - value_width - 2)
             canvas.put(x, row_y, name, "text.primary", "surface.tile", max_width=label_width)
@@ -2597,12 +2665,26 @@ class TUIApp:
             text = "No matching sensors · Ctrl+L clears filters" if records else "Waiting for HWiNFO shared memory…"
             canvas.put(x, start, text, "text.disabled", "surface.tile" if mini else "surface.base", max_width=width)
 
-    def _history_columns(self, samples: list[tuple[float, float]], width: int) -> list[tuple[int, float, float, float]]:
-        """Show one sample per column, advancing right until the oldest falls off."""
-        if width < 1 or not samples:
-            return []
-        visible = samples[-width:]
-        return [(index, value, value, value) for index, (_, value) in enumerate(visible)]
+    def _history_axis_label(self) -> str:
+        if self.config.get("history_x_axis") != "time":
+            return "Samples"
+        seconds = self.config.get("history_chart_seconds", 60)
+        duration = f"{seconds / 3600:g}h" if seconds >= 3600 else f"{seconds / 60:g}m" if seconds >= 60 else f"{seconds:g}s"
+        return f"Time {duration}"
+
+    def _zoom_history_time(self, direction: int) -> None:
+        seconds = self.config.get("history_chart_seconds", 60)
+        choices = [value for value in HISTORY_TIME_WINDOWS if value < seconds] if direction < 0 else [value for value in HISTORY_TIME_WINDOWS if value > seconds]
+        if choices:
+            self.config["history_chart_seconds"] = choices[-1] if direction < 0 else choices[0]
+        self.config["history_x_axis"] = "time"
+        self._save()
+        self._message(f"History X axis: {self._history_axis_label()} · {{ / }} zoom · Z samples")
+
+    def _history_columns(self, samples: list[tuple[float, float]], width: int) -> HistoryColumns:
+        if self.config.get("history_x_axis") == "time":
+            return time_columns(samples, width, self.config.get("history_chart_seconds", 60), self.store.observation_time(), self.store.stale_after)
+        return sample_columns(samples, width, self.store.stale_after)
 
     def _draw_sparkline(self, canvas: Canvas, x: int, y: int, width: int, samples: list[tuple[float, float]], height: int = 1, background: str = "surface.tile", style: str = "block", unit: str = "") -> None:
         if height > 1:
@@ -2613,11 +2695,15 @@ class TUIApp:
             return
         low, high = self._history_axis_range(columns, unit)
         blocks = "._:-=+*#" if self.ascii_only else "▁▂▃▄▅▆▇█"
-        for index, _, _, value in columns:
+        for index, minimum, maximum, value in columns:
+            if minimum != maximum:
+                value = maximum if abs(maximum) >= abs(minimum) else minimum
             fraction = chart_fraction(value, low, high)
             level = min(len(blocks) - 1, max(0, round(fraction * (len(blocks) - 1))))
             glyph = blocks[level] if style == "block" else ("|" if self.ascii_only else "│") if style == "stem" else ("*" if self.ascii_only else "●")
             canvas.put(x + index, y, glyph, self._history_colour(value, low, high), background)
+        for index in columns.gaps:
+            canvas.put(x + index, y, "!", "status.warning", background, True)
 
     def _history_axis_range(self, columns: list[tuple[int, float, float, float]], unit: str) -> tuple[float, float]:
         low = min(column[1] for column in columns)
@@ -2705,12 +2791,10 @@ class TUIApp:
 
     def _history_stats_values(self, record: SensorRecord, samples: list[tuple[float, float]], chart_width: int) -> list[tuple[str, str]]:
         columns = self._history_columns(samples, max(1, chart_width))
-        if not columns:
-            return []
-        _, axis_peak = self._history_axis_range(columns, record.reading.unit)
+        axis_peak = self._history_axis_range(columns, record.reading.unit)[1] if columns else None
         recorded_max = record.reading.maximum
         if recorded_max is None or not math.isfinite(recorded_max):
-            recorded_max = max(value for _, value in samples) if samples else axis_peak
+            recorded_max = max(value for _, value in samples) if samples else None
         result = [
             ("Y peak", self._format_value(axis_peak, record.reading.unit)),
             ("Rec max", self._format_value(recorded_max, record.reading.unit)),
@@ -2806,9 +2890,12 @@ class TUIApp:
             fraction = chart_fraction(value, low, high)
             return bottom - round(fraction * (height - 1))
 
-        for index, _, _, value in columns:
+        for index, minimum, maximum, value in columns:
             colour = self._history_colour(value, low, high)
             point_y = row_for(value)
+            if minimum != maximum:
+                for row_y in range(row_for(maximum), row_for(minimum) + 1):
+                    canvas.put(x + index, row_y, stem, "text.secondary", background)
             if style == "block":
                 fraction = chart_fraction(value, low, high)
                 eighths = min(height * 8, max(1, round(fraction * height * 8)))
@@ -2826,9 +2913,11 @@ class TUIApp:
                 canvas.put(x + index, point_y, point, colour, background, True)
             else:
                 canvas.put(x + index, point_y, point, colour, background, True)
+        for index in columns.gaps:
+            canvas.put(x + index, bottom, "!", "status.warning", background, True)
 
     def _history_values(self, key: str) -> list[tuple[float, float]]:
-        return self.store.history_for(key)
+        return HistorySamples(self.store.history_segments_for(key))
 
     def _initialize_recent_history(self, records: dict[str, SensorRecord]) -> None:
         keys = self.config.setdefault("history_keys", [])
@@ -2841,7 +2930,6 @@ class TUIApp:
             self.selected_sensor = initial.reading.key
         if initial.reading.key not in keys:
             keys.insert(0, initial.reading.key)
-        del keys[8:]
         self.config["history_initialized"] = True
         self._save()
 
@@ -2967,7 +3055,7 @@ class TUIApp:
         if mini:
             self._initialize_recent_history(records)
             keys = self.config.setdefault("history_keys", [])
-            history_records = [records[key] for key in keys if key in records]
+            history_records = [self._card_record(records, key) for key in keys]
             if not history_records:
                 message = "Double-click a live metric to add it here" if records else "History appears after the first HWiNFO update."
                 canvas.put(x, y, message, "text.secondary", "surface.tile", max_width=width)
@@ -2977,7 +3065,9 @@ class TUIApp:
             selected_record = next((record for record in history_records if record.reading.key == self.selected_sensor), history_records[0])
             panel_width = self._history_stats_width(width)
             chart_width = max(1, width - panel_width - (1 if panel_width else 0))
-            offset = min(max(0, len(history_records) - 1), max(0, self.tile_scroll.get("history", 0)))
+            item_heights = [1 + min(self._history_chart_rows(record.reading.key), max(0, height - 1)) for record in history_records]
+            selected_index = keys.index(self.selected_sensor) if self.selected_sensor in keys else None
+            offset = self._stack_offset("history", item_heights, height, selected_index)
             row_y = y
             for record in history_records[offset:]:
                 chart_rows = min(self._history_chart_rows(record.reading.key), max(0, height - 1))
@@ -2993,7 +3083,8 @@ class TUIApp:
                 current = self._current_value(record)
                 current_width = min(chart_width, sum(cell_width(char) for char in current))
                 label_width = max(0, chart_width - current_width - (1 if current_width < chart_width else 0))
-                canvas.put(x, row_y, record.reading.label, "text.primary", "surface.tile", max_width=label_width)
+                label = ("> " if self.ascii_only else "› ") + record.reading.label if record.reading.key == self.selected_sensor else record.reading.label
+                canvas.put(x, row_y, label, "text.primary", "surface.tile", max_width=label_width)
                 current_x = x + max(0, chart_width - current_width)
                 canvas.put(current_x, row_y, current, self._value_role(record), "surface.tile", True, max_width=current_width)
                 self._register(x, row_y, chart_width, item_height, "history_select", record.reading.key)
@@ -3050,7 +3141,7 @@ class TUIApp:
             panel_width = self._history_stats_width(inner_width)
             graph_width = max(1, inner_width - panel_width - (1 if panel_width else 0))
             chart_columns = self._history_columns(values, graph_width)
-            axis_low, axis_high = self._history_axis_range(chart_columns, record.reading.unit)
+            axis_range = self._history_axis_range(chart_columns, record.reading.unit) if chart_columns else None
             graph_height = max(1, height - 7)
             self._draw_history_chart(
                 canvas,
@@ -3073,9 +3164,13 @@ class TUIApp:
                     values,
                     graph_width,
                 )
-            canvas.put(x + 2, graph_y + height - 6, self._format_value(axis_low), "text.secondary", "surface.tile")
-            axis_high_label = self._format_value(axis_high)
-            canvas.put(x + 2 + max(0, graph_width - len(axis_high_label)), graph_y + height - 6, axis_high_label, "text.secondary", "surface.tile")
+            if axis_range is not None:
+                axis_low, axis_high = axis_range
+                canvas.put(x + 2, graph_y + height - 6, self._format_value(axis_low), "text.secondary", "surface.tile")
+                axis_high_label = self._format_value(axis_high)
+                canvas.put(x + 2 + max(0, graph_width - len(axis_high_label)), graph_y + height - 6, axis_high_label, "text.secondary", "surface.tile")
+            else:
+                canvas.put(x + 2, graph_y + 1, "No observations in this time window", "text.disabled", "surface.tile", max_width=graph_width)
 
     def _sparkline_for_height(self, values: list[float], width: int, height: int) -> list[str]:
         if not values or width < 1 or height < 1:
@@ -3184,7 +3279,7 @@ class TUIApp:
             featured = self._featured_records(records)
             self.selected_sensor = featured[0].reading.key if featured else next(iter(records))
         average_state = "on" if self.config.get("history_show_averages") else "off"
-        canvas.put(1, 3, f"LIVE HISTORY · SELECT A SENSOR WITH ↑ / ↓ · A averages {average_state}", "accent.primary", "surface.base", True)
+        canvas.put(1, 3, f"HISTORY · {self._history_axis_label()} · Z axis · {{/}} zoom · A averages {average_state}", "accent.primary", "surface.base", True, max_width=width - 2)
         self._register(1, 3, width - 2, 1, "command", "sensor.filter")
         self._draw_history_graph(canvas, 2, 5, width - 4, height - 8, records, mini=False)
 
@@ -3309,6 +3404,7 @@ class TUIApp:
             if self.cards_selected_index is None:
                 self.cards_selected_index = 0
             self.cards_selected_index = min(max(0, self.cards_selected_index), len(keys) - 1)
+            self.selected_sensor = keys[self.cards_selected_index]
         else:
             self.cards_selected_index = None
 
@@ -3431,8 +3527,8 @@ class TUIApp:
         plot_width = max(1, inner_width - stats_width)
         available_plot_height = max(1, height - 4)
         plot_height = min(available_plot_height, max(1, chart_rows)) if chart_rows is not None else available_plot_height
-        if values:
-            chart_columns = self._history_columns(samples, plot_width)
+        chart_columns = self._history_columns(samples, plot_width)
+        if chart_columns:
             axis_low, axis_high = self._history_axis_range(chart_columns, record.reading.unit)
             self._draw_history_chart(
                 canvas,
@@ -3444,11 +3540,12 @@ class TUIApp:
                 style=self._history_chart_style(record.reading.key),
                 unit=record.reading.unit,
             )
-            footer = f"{len(values)} samples · Y {self._format_value(axis_low, record.reading.unit)}–{self._format_value(axis_high, record.reading.unit)}"
+            gap_label = " · ! gap" if chart_columns.gaps else ""
+            footer = f"{self._history_axis_label()}{gap_label} · Y {self._format_value(axis_low, record.reading.unit)}–{self._format_value(axis_high, record.reading.unit)}"
         else:
-            message = "Waiting for sensor…" if record.value is None else "Collecting samples…"
+            message = "No observations in window" if values else "Waiting for sensor…" if record.value is None else "Collecting samples…"
             canvas.put(plot_x, plot_y, message, "text.disabled", "surface.tile", max_width=plot_width)
-            footer = "No samples yet"
+            footer = f"{self._history_axis_label()} · {len(values)} retained samples" if values else "No samples yet"
         if stats_width:
             self._draw_history_stats_panel(
                 canvas,
@@ -3585,16 +3682,16 @@ class TUIApp:
         elif self.demo:
             details[0] = ("Provider", "Explicit synthetic demo · no hardware reads")
             details = [item for item in details if item[0] not in {"Mapping", "Mutex"}]
-        for index, (label, value) in enumerate(details):
-            y = 5 + index * 2
-            canvas.put(2, y, label, "text.secondary", "surface.base", True, max_width=20)
-            role = "status.success" if label == "State" and status.state == "connected" else "status.warning" if label == "State" and status.state == "stale" else "text.primary"
-            canvas.put(23, y, value, role, "surface.base", max_width=width - 25)
+        details.extend([
+            ("History", f"{self.store.history_sample_count:,} retained samples · up to {self.store.history_sample_limit:,} per sensor"),
+            ("Settings folder", str(self.state_dir)),
+        ])
+        lines = [f"{label}: {value}" for label, value in details]
         if replay:
-            canvas.put(2, 5 + len(details) * 2 + 1, "REPLAY reads only the chosen recording. Recorded values remain historical, including after playback ends.", "accent.secondary", "surface.base", max_width=width - 4)
+            lines.extend(["", "REPLAY reads only the chosen recording. Recorded values remain historical, including after playback ends."])
         elif not self.demo:
-            canvas.put(2, 5 + len(details) * 2 + 1, "HWiNFO remains the sensor provider. HWiNFOterm only opens the published mapping and mutex; it never changes HWiNFO settings.", "text.secondary", "surface.base", max_width=width - 4)
-            canvas.put(2, 5 + len(details) * 2 + 3, "If the state is unavailable: open the Sensors window, check Shared Memory Support, then wait for the next poll.", "status.warning", "surface.base", max_width=width - 4)
+            lines.extend(["", "HWiNFO remains the sensor provider. HWiNFOterm only opens the published mapping and mutex; it never changes HWiNFO settings.", "", "If unavailable: open the Sensors window, check Shared Memory Support, then wait for the next poll or press Ctrl+R."])
+        self._draw_text_page(canvas, width, height, lines, "source")
 
     def _draw_help_page(self, canvas: Canvas, width: int, height: int) -> None:
         canvas.put(1, 3, "HWiNFOterm · KEYBOARD AND POINTER GUIDE", "accent.primary", "surface.base", True)
@@ -3605,7 +3702,7 @@ class TUIApp:
             "",
             "1 Dashboard   2 Sensors   3 History   7 Recent   8 Cards   4 Alerts   5 Theme   6 Source   ? Help",
             "Tab focus   M maximize   H hide   R restore   V move tile   0 reset layout   [ ] / - = adjust splits",
-            "/ filter   P pin/unpin   W watch   B in-bar labels   G history groups   T theme   E palette   Q quit",
+            "/ filter   P pin/unpin   Insert track history   W watch   B in-bar labels   G history groups   T theme   E palette   Q quit",
             "Sensors: S sort; K type; O pinned only; L quality; Ctrl+L clear filters. Search accepts words, quoted phrases, field:terms, and -exclusions.",
             "Alerts: W add; Enter edit; Space pause/resume; X delete. In the watch form, D switches above/below, Ctrl+A clears a field, Ctrl+S saves.",
             "Recent: 7 tab   ←→ group   [ ] columns   G manage metric groups   ↑↓ select metric.",
@@ -3613,8 +3710,10 @@ class TUIApp:
             "F2 or the fixed HIDE/SHOW button hides/restores the title, tabs, source status, and footer.",
             "F3 settings: adjust polling, stale timeout, history window, colours, ASCII, and mouse input. Ctrl+R retries the source immediately.",
             "Recent chart: ,/. set 1–8 rows; ; cycles Block/Stem/Point; A toggles 1m/5m averages.",
+            "History charts: Z toggles sample columns and elapsed-time bins; { / } zooms the time window. ! marks a source gap. Time bins retain min/max spikes without interpolating missing observations.",
             "Recent cards: drag the chart/readout divider to resize plot width; the bottom-right corner changes chart height. Column gutters resize all cards in that column.",
             "Dashboard history tile: click a metric row to select it, then use the same chart controls.",
+            "Dashboard Metrics/History: arrows select within the focused tile; Home/End and wheel reach every saved reading; Delete removes the selected entry.",
             "Mouse: double-click a sensor to add it to Live Metrics; double-click a metric to track its history.",
             "Double-right-click a Live Metrics or Recent History row to remove it; wheel scrolls the tile under the pointer.",
             "Drag split dividers or Recent card edges to resize. Escape cancels an active drag or closes a dialog.",
@@ -3624,10 +3723,43 @@ class TUIApp:
             "The LUTEXskin-inspired theme editor previews anchor edits; Enter commits, Escape restores the last committed palette.",
             "Demo mode is synthetic and explicitly marked; it is never used as a fallback for missing HWiNFO data.",
         ]
-        for index, line in enumerate(lines):
-            if 5 + index >= height - 2:
-                break
-            role = "accent.secondary" if line.startswith(("1 Dashboard", "Tab focus", "Cards:", "Mouse:")) else "text.secondary"
+        canvas.put(2, 4, "↑↓ / PgUp/PgDn scroll · Home/End · wheel", "accent.secondary", "surface.base", max_width=width - 4)
+        self._draw_text_page(canvas, width, height, lines, "help")
+
+    @staticmethod
+    def _wrap_info_line(text: str, width: int) -> list[str]:
+        width = max(1, width)
+        lines: list[str] = []
+        current = ""
+        cells = 0
+        for word in _safe_text(text).split(" "):
+            if not word:
+                continue
+            word_cells = sum(cell_width(char) for char in word)
+            if current and cells + 1 + word_cells <= width:
+                current += " " + word
+                cells += 1 + word_cells
+                continue
+            if current:
+                lines.append(current)
+                current, cells = "", 0
+            for char in word:
+                size = cell_width(char)
+                if cells + size > width and current:
+                    lines.append(current)
+                    current, cells = "", 0
+                current += char
+                cells += size
+        if current or not lines:
+            lines.append(current)
+        return lines
+
+    def _draw_text_page(self, canvas: Canvas, width: int, height: int, paragraphs: list[str], target: str) -> None:
+        lines = [line for paragraph in paragraphs for line in self._wrap_info_line(paragraph, width - 4)]
+        capacity = max(0, height - 7)
+        offset = self._list_offset(target, len(lines), capacity)
+        for index, line in enumerate(lines[offset:offset + capacity]):
+            role = "accent.secondary" if line.startswith(("Provider:", "State:", "1 Dashboard", "Cards:", "Alerts:")) else "text.secondary"
             canvas.put(2, 5 + index, line, role, "surface.base", max_width=width - 4)
 
     def _filtered_commands(self) -> list[CommandSpec]:

@@ -142,7 +142,9 @@ class PseudoConsole:
             while encoded not in self.output:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise AssertionError(f"ConPTY did not emit {text!r}; output tail: {bytes(self.output[-3000:])!r}")
+                    code = w.DWORD()
+                    self.kernel.GetExitCodeProcess(self.process, ct.byref(code))
+                    raise AssertionError(f"ConPTY did not emit {text!r}; process status={code.value} (259=running); output tail: {bytes(self.output[-3000:])!r}")
                 self.changed.wait(min(remaining, 0.2))
 
     def send(self, text: str) -> None:

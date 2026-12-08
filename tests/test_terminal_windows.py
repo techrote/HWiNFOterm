@@ -28,7 +28,37 @@ class WindowsTerminalIntegrationTests(unittest.TestCase):
 
     def launch(self, script):
         child = self.root / "child.py"
-        prefix = f"import sys\nsys.path.insert(0, {str(ROOT / 'src')!r})\n"
+        # CreateProcess may retain the noninteractive host's standard handles
+        # even though the child is attached to ConPTY. Bind the child to its own
+        # console devices before constructing Python's standard streams. Both
+        # CRT descriptors and GetStdHandle must describe that same console.
+        prefix = textwrap.dedent('''\
+            import ctypes
+            import msvcrt
+            import os
+            import sys
+            from ctypes import wintypes as w
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.SetStdHandle.argtypes = [w.DWORD, w.HANDLE]
+            kernel.SetStdHandle.restype = w.BOOL
+            for descriptor, device, flags, standard in (
+                (0, "CONIN$", os.O_RDONLY | os.O_BINARY, 0xFFFFFFF6),
+                (1, "CONOUT$", os.O_WRONLY | os.O_BINARY, 0xFFFFFFF5),
+                (2, "CONOUT$", os.O_WRONLY | os.O_BINARY, 0xFFFFFFF4),
+            ):
+                opened = os.open(device, flags)
+                try:
+                    os.dup2(opened, descriptor)
+                finally:
+                    if opened != descriptor:
+                        os.close(opened)
+                if not kernel.SetStdHandle(standard, msvcrt.get_osfhandle(descriptor)):
+                    raise OSError(ctypes.get_last_error(), "SetStdHandle failed")
+            sys.stdin = sys.__stdin__ = open(0, "r", encoding="utf-8", closefd=False)
+            sys.stdout = sys.__stdout__ = open(1, "w", encoding="utf-8", buffering=1, closefd=False)
+            sys.stderr = sys.__stderr__ = open(2, "w", encoding="utf-8", buffering=1, closefd=False)
+        ''')
+        prefix += f"sys.path.insert(0, {str(ROOT / 'src')!r})\n"
         child.write_text(prefix + textwrap.dedent(script), encoding="utf-8")
         console = PseudoConsole([sys.executable, "-I", str(child)], str(self.root))
         self.addCleanup(console.close)

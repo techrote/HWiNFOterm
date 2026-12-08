@@ -134,7 +134,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--samples", type=_positive_int, metavar="COUNT", help="stop --record after this many poll attempts, including source errors")
     parser.add_argument("--speed", type=_positive_float, default=None, metavar="FACTOR", help="replay speed, 0.1–100 (default 1)")
     parser.add_argument("--filter", default="", metavar="QUERY", help="sensor query: words, quoted phrases, kind:/unit:/sensor:/label:/key: and -exclusions")
-    parser.add_argument("--sensor", action="append", default=[], metavar="KEY", help="select an exact stable key for snapshots, recording or CSV; repeatable")
+    parser.add_argument("--sensor", action="append", default=[], metavar="KEY", help="select an exact stable key for snapshots, recording, summaries or CSV; repeatable")
     parser.add_argument("--json", action="store_true", help="emit a snapshot, diagnostic report or session summary as JSON")
     return parser
 
@@ -174,7 +174,7 @@ def _record(args: argparse.Namespace) -> int:
 
 def _summary(args: argparse.Namespace) -> int:
     try:
-        summary = inspect_session(args.replay)
+        summary = inspect_session(args.replay, include_statistics=True, query=args.filter, keys=tuple(args.sensor))
     except (OSError, SessionError) as exc:
         _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
         return 2
@@ -186,6 +186,8 @@ def _summary(args: argparse.Namespace) -> int:
         "distinct_readings": len(summary.sensor_keys), "complete": summary.complete,
         "end_reason": summary.reason, "final_source_state": summary.last_state,
         "final_source_error": summary.last_error or None,
+        "statistics": summary.statistics,
+        "statistics_method": "Fresh observations; held-value time mean over covered intervals only. Outages, missing readings and stale tails are excluded. Unit/kind changes are separate series.",
     }
     if args.json:
         _print(json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2))
@@ -197,6 +199,16 @@ def _summary(args: argparse.Namespace) -> int:
             _print(f"Source error: {_safe_text(summary.last_error)}")
         if not summary.complete:
             _print("No end marker: this is an incomplete recording with a valid recorded prefix.")
+        if summary.statistics:
+            _print("\nOBSERVED SESSION STATISTICS · means exclude unavailable intervals")
+            _print("READING                                  MIN         MAX    TIME MEAN    COVERAGE")
+            for row in summary.statistics:
+                def number(value):
+                    return "—" if value is None else f"{value:.6g}"
+                title = _safe_text(f"{row['sensor']} · {row['label']}")
+                coverage = "—" if row["coverage_fraction"] is None else f"{100 * row['coverage_fraction']:.1f}%"
+                _print(f"{title:38.38} {number(row['observed_minimum']):>11} {number(row['observed_maximum']):>11} "
+                       f"{number(row['time_weighted_mean']):>12} {coverage:>11} {_safe_text(row['unit'])}")
     return 0
 
 
@@ -225,8 +237,8 @@ def _main(argv: list[str] | None = None) -> int:
         parser.error("--duration and --samples require --record SESSION")
     if args.speed is not None and (args.replay is None or not 0.1 <= args.speed <= 100):
         parser.error("--speed requires --replay and must be between 0.1 and 100")
-    if args.sensor and not (args.once or args.scan or args.record is not None or args.export_csv is not None):
-        parser.error("--sensor requires --once, --scan, --record or --export-csv")
+    if args.sensor and not (args.once or args.scan or args.record is not None or args.summary or args.export_csv is not None):
+        parser.error("--sensor requires --once, --scan, --record, --summary or --export-csv")
     if args.scan or args.once:
         return _snapshot(args)
     if args.doctor:
