@@ -75,21 +75,20 @@ class Canvas:
             return x
         limit = self.width if max_width is None else min(self.width, x + max(0, max_width))
         cursor = x
+        written_column: int | None = None
         raw = _safe_text(str(text))
         for char in raw:
             if self.ascii_only and ord(char) > 127:
                 char = _ASCII.get(char, "?")
             width = cell_width(char)
             if width == 0:
-                if cursor > 0 and cursor - 1 < self.width:
-                    column = cursor - 1
-                    if self.cells[y][column].continuation:
-                        column -= 1
-                    if column >= 0:
-                        previous = self.cells[y][column]
-                        self.cells[y][column] = Cell(previous.char + char, foreground, background, bold)
-                        if column + 1 < self.width and self.cells[y][column + 1].continuation:
-                            self.cells[y][column + 1] = Cell("", foreground, background, bold, True)
+                # Marks belong only to a glyph written by this call. A leading
+                # mark or clipped prefix cannot alter an unrelated earlier cell.
+                if written_column is not None:
+                    previous = self.cells[y][written_column]
+                    self.cells[y][written_column] = Cell(previous.char + char, foreground, background, bold)
+                    if written_column + 1 < self.width and self.cells[y][written_column + 1].continuation:
+                        self.cells[y][written_column + 1] = Cell("", foreground, background, bold, True)
                 continue
             if cursor < 0:
                 cursor += width
@@ -102,6 +101,7 @@ class Canvas:
             self.cells[y][cursor] = Cell(char, foreground, background, bold)
             if width == 2:
                 self.cells[y][cursor + 1] = Cell("", foreground, background, bold, True)
+            written_column = cursor
             cursor += width
         return cursor
 

@@ -143,6 +143,8 @@ Omit `--require-clean` for a local development build; its manifest and filename 
 | `[`, `]`, `-`, `=` | Resize dashboard splits |
 | `/`, `P`, `W`, `X` | Filter sensors, pin a sensor, add a watch, remove a watch |
 | `S`, `K`, `O`, `L`, `Ctrl+L` | On Sensors: sort, type filter, pinned-only, availability filter, clear filters |
+| `PageUp`, `PageDown` | Page through Sensors, Cards, Recent or focused dashboard reading lists, moving selection into the displayed page; wheel browsing preserves selection |
+| `Enter` in reading views | Open the selected reading's History in Sensors, Recent or a dashboard Metrics/Catalog/History tile; assign the selected slot on Cards |
 | `Enter`, `Space` | On Alerts: edit the selected watch, pause or resume it |
 | `Tab`, `Enter` on Alerts | Switch Watches/Events focus; open the selected event's details, then its retained reading history |
 | `B` | Toggle titles and values inside metric bars |
@@ -158,6 +160,8 @@ Omit `--require-clean` for a local development build; its manifest and filename 
 | `Home`, `End` | Select the first or last Cards entry |
 | `T`, `E` | Select the next theme, edit the palette |
 | `Q` | Quit and restore the terminal (`Ctrl+C` also exits from dialogs and palette editing) |
+
+In Sensors or the focused dashboard catalog, pin, watch, track and open actions require a reading that still matches the active filters. If a source update removes that match, select another matching reading or use `Ctrl+L` to clear the filters.
 
 On the dashboard, double-click a sensor row to add it to Live Metrics, double-click a metric row to add it to Recent History, and double-right-click a row in either tile to remove it. Tile maximize and close controls always act on the tile they are drawn on. Recent History charts rescale their LUT mapping to the values currently visible in each chart. On the Recent tab, drag the chart/readout divider to set the plot width per metric; drag the bottom-right corner to change its chart height, or a column gutter to resize all cards in that column. Cards starts as a copy of Recent and can then be independently assigned and reordered; its settings persist with the local configuration.
 

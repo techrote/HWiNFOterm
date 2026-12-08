@@ -48,6 +48,52 @@ class CanvasTests(unittest.TestCase):
         self.assertTrue(canvas.cells[0][1].continuation)
         self.assertEqual(canvas.cells[0][2].char, "A")
 
+    def test_zero_width_draw_cannot_accent_or_restyle_a_preceding_cell(self):
+        for mark in ("\u0301", "\u20dd", "\ufe0f", "\u200d"):
+            for limit in (0, -2):
+                for preceding_wide in (False, True):
+                    with self.subTest(mark=ascii(mark), limit=limit, preceding_wide=preceding_wide):
+                        canvas = Canvas(10, 1)
+                        canvas.put(0, 0, "0123456789")
+                        if preceding_wide:
+                            canvas.put(1, 0, "温")
+                        before = canvas.cells[0].copy()
+                        self.assertEqual(canvas.put(3, 0, mark + "A", "accent.primary", "surface.raised", True, max_width=limit), 3)
+                        self.assertEqual(canvas.cells[0], before)
+
+    def test_leading_marks_and_clipped_prefixes_do_not_modify_unrelated_glyphs(self):
+        for x, text, limit, column in ((3, "\u0301\u20dd\u200dA", 1, 3),
+                                       (-1, "温\u0301A", 3, 1),
+                                       (-2, "ab\u0301A", 3, 0)):
+            with self.subTest(x=x, text=ascii(text), limit=limit):
+                canvas = Canvas(10, 1)
+                canvas.put(0, 0, "0123456789")
+                before = canvas.cells[0].copy()
+                canvas.put(x, 0, text, max_width=limit)
+                self.assertEqual(canvas.cells[0][column].char, "A")
+                for index, cell in enumerate(before):
+                    if index != column:
+                        self.assertEqual(canvas.cells[0][index], cell)
+
+    def test_marks_after_written_glyph_survive_an_exact_width_limit(self):
+        for glyph, width in (("A", 1), ("温", 2)):
+            with self.subTest(glyph=glyph):
+                canvas = Canvas(10, 1)
+                canvas.put(0, 0, "0123456789")
+                _, previous = canvas.render(PlainTheme())
+                marked = glyph + "\u0301\ufe0f"
+                self.assertEqual(canvas.put(3, 0, marked + "Z", "accent.primary", "surface.raised", True, max_width=width), 3 + width)
+                self.assertEqual(canvas.cells[0][3].char, marked)
+                self.assertEqual(canvas.cells[0][2], previous[0][2])
+                self.assertEqual(canvas.cells[0][3 + width], previous[0][3 + width])
+                if width == 2:
+                    continuation = canvas.cells[0][4]
+                    self.assertTrue(continuation.continuation)
+                    self.assertEqual((continuation.foreground, continuation.background, continuation.bold),
+                                     ("accent.primary", "surface.raised", True))
+                output, _ = canvas.render(PlainTheme(), previous)
+                self.assertIn(marked, output)
+
     def test_negative_x_clips_text_without_shifting_it(self):
         canvas = Canvas(4, 1)
         canvas.put(-2, 0, "abcd")

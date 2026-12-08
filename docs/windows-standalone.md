@@ -239,3 +239,46 @@ The standalone GitHub wrapper is 12,723,446 bytes with SHA-256
 The executable's digest remains the pinned upstream value. Native execution
 occurred in the hosted Windows job; independent Linux inspection and rebuilding
 do not claim to execute the Windows interpreter.
+
+## Qualification after freezing console inputs
+
+[Quality run 47995949647](https://github.com/techrote/HWiNFOterm/actions/runs/47995949647)
+passed all six jobs for
+[`43517ff6991b1b5f17775c7b8169140cc2e5fb76`](https://github.com/techrote/HWiNFOterm/commit/43517ff6991b1b5f17775c7b8169140cc2e5fb76),
+Git tree `9ba67fd1d889136f55c6a996a4caef1206c9f8ae`. Both Windows source
+jobs completed the 675-test suite with three platform-specific skips.
+
+The console qualifier now copies bounded application bytes into a private
+directory before launch and binds module origins and the reported digest to
+that copy. This checkpoint exercised that path through real ConPTY processes
+using both the [small package with Python 3.11.9](evidence/portable-qualification-43517ff.json)
+and the [bundle's private CPython 3.14.10](evidence/standalone-qualification-43517ff.json).
+Controlled source-suite regressions separately verify that replacing the
+caller's archive cannot relabel the executed snapshot, sibling archive names
+cannot impersonate its module origins, and changes to the private copy or
+interpreter are rejected.
+
+The bundled reader again passed all five required fixtures. Its 1,000-reading
+native load ran for 60.050 seconds with 75 input actions, nine resizes, 227 fresh
+snapshots and five interruptions. Peak private commit was 51,961,856 bytes;
+the maximum sampled handle count was 117. Terminal-mode restoration and worker
+shutdown both passed. This retains the same bounded synthetic workload and
+acceptance limits described above.
+
+The [download and source-parity witness](evidence/standalone-download-43517ff.json)
+checks both GitHub artifact digests and every unchanged application/runtime file.
+It additionally compares all 16 application modules, the generated zipapp entry
+point, both source launchers, portable readme and offline guide with the published
+Git tree. The public commit/tree relationship was independently read through the
+GitHub API. The exact published build recipes again produced a byte-identical
+Windows ZIP on Linux; portable headless operations and wheel parity also passed.
+
+| Qualified application ZIP | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Windows x64 standalone | 24,999,053 | `7ba4165806b2bf661acd95f9aeaeff6ab3bfc68021dde982706df3bf14c958aa` |
+| Small Python-required portable | 533,049 | `093e16abff0120d9d4cc88799ba92633ed1221de4f969aa4cc0da6c2362cc78b` |
+
+The standalone GitHub wrapper is 12,725,778 bytes with SHA-256
+`c4587e6b13bc101d2c008873981ba52101412495946539dfd3e8e52e19a3b0da`.
+The witness records the original artifact and stored LF digests for both hosted
+JSON reports, keeping those report identities distinct from application hashes.

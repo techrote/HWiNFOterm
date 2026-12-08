@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import io
 import json
 import math
 import os
@@ -403,8 +404,48 @@ class SessionWriter:
             self.file = None
 
     def _encode(self, document: dict[str, Any], *, reserve_end: bool = True) -> str:
-        encoded = json.dumps(document, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n"
         allowance = END_RECORD_RESERVE_BYTES if reserve_end else 0
+        remaining = None if self.max_bytes is None else self.max_bytes - self.bytes_written - allowance
+        rows = document.get("readings")
+        selection = document.get("selection")
+        # Keep ordinary catalogues on the C encoder. Large catalogues and
+        # expanded labels must not construct their whole escaped JSON output
+        # merely to discover that the next observation cannot fit.
+        incremental = isinstance(rows, (list, tuple)) and len(rows) > 10_000
+        if not incremental and isinstance(rows, (list, tuple)):
+            text_size = 0
+            for row in rows:
+                if isinstance(row, dict):
+                    text_size += sum(len(value) for value in row.values() if isinstance(value, str))
+                    if text_size > 1024 * 1024:
+                        incremental = True
+                        break
+        if isinstance(selection, dict) and isinstance(selection.get("keys"), (list, tuple)):
+            incremental = incremental or len(selection["keys"]) > 1024
+        if incremental:
+            with io.StringIO() as output:
+                size = 1  # Include the final newline in both limits.
+                encoder = json.JSONEncoder(ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+                for piece in encoder.iterencode(document):
+                    size += len(piece)
+                    if remaining is not None and size > remaining:
+                        raise _RecordingLimitReached("recording size limit reached before the next complete record would fit")
+                    if size <= MAX_LINE_BYTES:
+                        output.write(piece)
+                    elif remaining is None:
+                        raise SessionError("observation exceeds the recording record size limit")
+                    elif output.tell():
+                        # A larger file budget still takes precedence if the
+                        # entire record exceeds it. Count without retaining
+                        # output once the independent line bound is crossed.
+                        output.seek(0)
+                        output.truncate()
+                if size > MAX_LINE_BYTES:
+                    raise SessionError("observation exceeds the recording record size limit")
+                output.write("\n")
+                encoded = output.getvalue()
+        else:
+            encoded = json.dumps(document, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n"
         if self.max_bytes is not None and self.bytes_written + len(encoded) + allowance > self.max_bytes:
             raise _RecordingLimitReached("recording size limit reached before the next complete record would fit")
         if len(encoded) > MAX_LINE_BYTES:

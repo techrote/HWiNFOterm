@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="882" height="464" viewBox="0 0 882 464" role="img" aria-labelledby="title description">
 <title id="title">HWiNFOterm sensor catalog — simulated demo data</title>
 <desc id="description">A reproducible rendering of the application cell grid, using synthetic readings. This is not live hardware telemetry.</desc>
-<metadata>{"columns": 100, "rows": 24, "simulated": true, "source_sha256": "262616a1b280b673839437fd05544c2ccc45a476762d8345208908771561dcd1", "version": "0.2.0"}</metadata>
+<metadata>{"columns": 100, "rows": 24, "simulated": true, "source_sha256": "d00c0ebbceba885c34b1c88a6654e61e9076425d83411daa5fd74ce2fddfbd7d", "version": "0.2.0"}</metadata>
 <rect width="100%" height="100%" rx="8" fill="#0b1016"/>
 <g font-family="Cascadia Mono,DejaVu Sans Mono,monospace" font-size="14" xml:space="preserve">
 <rect x="16" y="16" width="8.5" height="18" fill="#0b1016"/>
@@ -52,7 +52,10 @@
 <rect x="16" y="106" width="850" height="18" fill="#0b1016"/>
 <text x="24.5" y="120" fill="#a9b8c5" font-weight="400" textLength="450.5" lengthAdjust="spacingAndGlyphs">6/6 readings · all readings · / search · Ctrl+L clear</text>
 <rect x="16" y="124" width="850" height="18" fill="#0b1016"/>
-<text x="24.5" y="138" fill="#35bb99" font-weight="700" textLength="790.5" lengthAdjust="spacingAndGlyphs">PIN  READING                                   SENSOR                VALUE / UNIT       STATE</text>
+<text x="24.5" y="138" fill="#35bb99" font-weight="700" textLength="102" lengthAdjust="spacingAndGlyphs">PIN  READING</text>
+<text x="381.5" y="138" fill="#35bb99" font-weight="700" textLength="51" lengthAdjust="spacingAndGlyphs">SENSOR</text>
+<text x="560" y="138" fill="#35bb99" font-weight="700" textLength="102" lengthAdjust="spacingAndGlyphs">VALUE / UNIT</text>
+<text x="798" y="138" fill="#35bb99" font-weight="700" textLength="42.5" lengthAdjust="spacingAndGlyphs">STATE</text>
 <rect x="16" y="142" width="8.5" height="18" fill="#0b1016"/>
 <rect x="24.5" y="142" width="110.5" height="18" fill="#1c4145"/>
 <rect x="135" y="142" width="246.5" height="18" fill="#0b1016"/>

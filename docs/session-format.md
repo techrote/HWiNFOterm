@@ -169,7 +169,13 @@ missing or failed observation would invent held-value coverage. The final
 the file's EOF preserves the included timeline.
 
 The writer reserves 256 bytes for EOF before accepting another ordinary record.
-It writes complete records transactionally, rolls back partial writes and derives
+Large catalogues and expanded metadata use incremental JSON encoding, so a
+budget refusal does not first construct their entire escaped output. The
+incoming snapshot and sorted row dictionaries still require memory proportional
+to catalogue size; a file-size budget is not a total process-memory limit.
+Early size refusal leaves the omitted tail unencoded. Imported-record validation
+remains the responsibility of `SessionReader`.
+The writer commits complete records transactionally, rolls back partial writes and derives
 counts from committed progress. If rollback cannot be completed, it fails without
 claiming a valid EOF. These are process-interruption guarantees, not a power-loss
 durability promise.

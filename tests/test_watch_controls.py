@@ -69,7 +69,8 @@ class WatchControlsTests(unittest.TestCase):
         self.assertIsNone(self.watch["since"])
         self.sample(400.0, 104.0)
         self.assertFalse(self.watch["active"])
-        self.app._handle_event(Event("text", text=" "))
+        with patch("hwinfo_term.tui.time.time", return_value=104.5), patch("hwinfo_term.tui.time.monotonic", return_value=104.5):
+            self.app._handle_event(Event("text", text=" "))
         self.sample(400.0, 105.0)
         self.assertFalse(self.watch["active"])
         self.sample(400.0, 107.0)
@@ -82,7 +83,8 @@ class WatchControlsTests(unittest.TestCase):
         self.sample(900.0, 101.0)
         self.assertTrue(self.watch["active"])
         self.assertEqual([event["state"] for event in self.app.config["events"]], ["triggered"])
-        self.app._toggle_watch_enabled()
+        with patch("hwinfo_term.tui.time.time", return_value=101.5), patch("hwinfo_term.tui.time.monotonic", return_value=101.5):
+            self.app._toggle_watch_enabled()
         self.sample(900.0, 102.0)
         self.assertFalse(self.watch["active"])
 
