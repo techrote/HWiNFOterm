@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="372" height="212" viewBox="0 0 372 212" role="img" aria-labelledby="title description">
+<title id="title">HWiNFOterm recent compact — simulated demo data</title>
+<desc id="description">A reproducible rendering of the application cell grid, using synthetic readings. This is not live hardware telemetry.</desc>
+<metadata>{"columns": 40, "rows": 10, "simulated": true, "source_sha256": "d00c0ebbceba885c34b1c88a6654e61e9076425d83411daa5fd74ce2fddfbd7d", "version": "0.2.0"}</metadata>
+<rect width="100%" height="100%" rx="8" fill="#0b1016"/>
+<g font-family="Cascadia Mono,DejaVu Sans Mono,monospace" font-size="14" xml:space="preserve">
+<rect x="16" y="16" width="8.5" height="18" fill="#0b1016"/>
+<rect x="24.5" y="16" width="34" height="18" fill="#7ddbb0"/>
+<rect x="58.5" y="16" width="297.5" height="18" fill="#0b1016"/>
+<text x="24.5" y="30" fill="#071014" font-weight="700" textLength="34" lengthAdjust="spacingAndGlyphs">HIDE</text>
+<text x="75.5" y="30" fill="#7ddbb0" font-weight="700" textLength="85" lengthAdjust="spacingAndGlyphs">HWiNFOterm</text>
+<text x="160.5" y="30" fill="#a9b8c5" font-weight="400" textLength="136" lengthAdjust="spacingAndGlyphs">  SIMULATED DATA</text>
+<rect x="16" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="24.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="50" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="58.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="84" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="92.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="118" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="126.5" y="34" width="25.5" height="18" fill="#7ddbb0"/>
+<rect x="152" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="160.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="186" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="194.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="220" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="228.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="254" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="262.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="288" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="296.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="322" y="34" width="34" height="18" fill="#0b1016"/>
+<text x="24.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> D </text>
+<text x="58.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> S </text>
+<text x="92.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> H </text>
+<text x="126.5" y="48" fill="#071014" font-weight="700" textLength="25.5" lengthAdjust="spacingAndGlyphs"> N </text>
+<text x="160.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> C </text>
+<text x="194.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> A </text>
+<text x="228.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> T </text>
+<text x="262.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> R </text>
+<text x="296.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> ? </text>
+<text x="322" y="48" fill="#35bb99" font-weight="700" textLength="25.5" lengthAdjust="spacingAndGlyphs">[C]</text>
+<rect x="16" y="52" width="340" height="18" fill="#182430"/>
+<text x="24.5" y="66" fill="#69d391" font-weight="400" textLength="331.5" lengthAdjust="spacingAndGlyphs">DEMO  ·  6 readings  ·  last change 0.0</text>
+<rect x="16" y="70" width="340" height="18" fill="#0b1016"/>
+<text x="24.5" y="84" fill="#7ddbb0" font-weight="700" textLength="119" lengthAdjust="spacingAndGlyphs">RECENT HISTORY</text>
+<text x="228.5" y="84" fill="#35bb99" font-weight="700" textLength="25.5" lengthAdjust="spacingAndGlyphs">[-]</text>
+<text x="262.5" y="84" fill="#a9b8c5" font-weight="400" textLength="42.5" lengthAdjust="spacingAndGlyphs">1 col</text>
+<text x="313.5" y="84" fill="#35bb99" font-weight="700" textLength="25.5" lengthAdjust="spacingAndGlyphs">[+]</text>
+<rect x="16" y="88" width="17" height="18" fill="#0b1016"/>
+<rect x="33" y="88" width="25.5" height="18" fill="#182430"/>
+<rect x="58.5" y="88" width="8.5" height="18" fill="#0b1016"/>
+<rect x="67" y="88" width="144.5" height="18" fill="#182430"/>
+<rect x="211.5" y="88" width="8.5" height="18" fill="#0b1016"/>
+<rect x="220" y="88" width="25.5" height="18" fill="#182430"/>
+<rect x="245.5" y="88" width="8.5" height="18" fill="#0b1016"/>
+<rect x="254" y="88" width="85" height="18" fill="#182430"/>
+<rect x="339" y="88" width="17" height="18" fill="#0b1016"/>
+<text x="33" y="102" fill="#35bb99" font-weight="700" textLength="25.5" lengthAdjust="spacingAndGlyphs">[&lt;]</text>
+<text x="67" y="102" fill="#e5edf3" font-weight="700" textLength="144.5" lengthAdjust="spacingAndGlyphs">Group: All  ·  6 </text>
+<text x="220" y="102" fill="#35bb99" font-weight="700" textLength="25.5" lengthAdjust="spacingAndGlyphs">[&gt;]</text>
+<text x="254" y="102" fill="#35bb99" font-weight="700" textLength="85" lengthAdjust="spacingAndGlyphs">[G groups]</text>
+<rect x="16" y="106" width="340" height="18" fill="#0b1016"/>
+<text x="33" y="120" fill="#a9b8c5" font-weight="400" textLength="289" lengthAdjust="spacingAndGlyphs">↑↓ select · Enter history · Z axis</text>
+<rect x="16" y="124" width="17" height="18" fill="#0b1016"/>
+<rect x="33" y="124" width="306" height="18" fill="#1c4145"/>
+<rect x="339" y="124" width="17" height="18" fill="#0b1016"/>
+<text x="33" y="138" fill="#7ddbb0" font-weight="700" textLength="8.5" lengthAdjust="spacingAndGlyphs">›</text>
+<text x="50" y="138" fill="#e5edf3" font-weight="700" textLength="144.5" lengthAdjust="spacingAndGlyphs">Total CPU Utility</text>
+<text x="288" y="138" fill="#7ddbb0" font-weight="700" textLength="51" lengthAdjust="spacingAndGlyphs">59.9 %</text>
+<rect x="16" y="142" width="17" height="18" fill="#0b1016"/>
+<rect x="33" y="142" width="306" height="18" fill="#1c4145"/>
+<rect x="339" y="142" width="17" height="18" fill="#0b1016"/>
+<text x="33" y="156" fill="#6d7c89" font-weight="400" textLength="93.5" lengthAdjust="spacingAndGlyphs">1/6 Time 1m</text>
+<text x="135" y="156" fill="#9ddca5" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="143.5" y="156" fill="#63d2a9" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="152" y="156" fill="#43c7a1" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="160.5" y="156" fill="#30ad93" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="169" y="156" fill="#2da58f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="177.5" y="156" fill="#32b295" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="186" y="156" fill="#4bcaa3" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="194.5" y="156" fill="#6cd5ac" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="203" y="156" fill="#aad899" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="211.5" y="156" fill="#d4ce74" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="220" y="156" fill="#f1c75b" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">██</text>
+<text x="237" y="156" fill="#dfcb6b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="245.5" y="156" fill="#a3da9f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="254" y="156" fill="#79daaf" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="262.5" y="156" fill="#48c9a2" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="271" y="156" fill="#35b898" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="279.5" y="156" fill="#2da48e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="288" y="156" fill="#31ae93" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="296.5" y="156" fill="#39c39d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="305" y="156" fill="#68d4ab" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="313.5" y="156" fill="#8adfb4" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="322" y="156" fill="#cdd07a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="330.5" y="156" fill="#f1c75b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<rect x="16" y="160" width="340" height="18" fill="#182430"/>
+<text x="16" y="174" fill="#a9b8c5" font-weight="400" textLength="340" lengthAdjust="spacingAndGlyphs"> Synthetic demo values · never presented</text>
+<rect x="16" y="178" width="340" height="18" fill="#0b1016"/>
+<text x="16" y="192" fill="#a9b8c5" font-weight="400" textLength="340" lengthAdjust="spacingAndGlyphs"> ←→ group   ↑↓ select metric   [ ] colu </text>
+</g>
+</svg>

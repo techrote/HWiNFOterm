@@ -1,0 +1,84 @@
+{
+  "all_37_runtime_files_identical_to_upstream": true,
+  "application_files_identical_to_separate_portable": true,
+  "application_pyz_sha256": "35ebb07402a8f6edc6405943bae73f3d38b263c24df59795b72def2fc713fb8e",
+  "hosted_qualification": {
+    "artifact_file_sha256": "e343b1dba29af09522b14dfbda8e31310915b7e9a324ab9947e323547d0be04c",
+    "storage_normalization": "UTF-8 with LF line endings; original Windows artifact report uses CRLF",
+    "stored_file": "standalone-qualification-8ab2d5e.json",
+    "stored_file_sha256": "cf0b8595905f7ea8dfccd07f3b3e581b41ec54fa725035070b4608f59c113ec2"
+  },
+  "linux_rebuild_identical_to_hosted_windows_bundle": true,
+  "local_application_qualification": {
+    "archive": "HWiNFOterm-0.2.0-8ab2d5e811ba-portable.zip",
+    "archive_sha256": "637855a709aaa6d3dbdeb1a6ef911dd64a17f04dd19621e3f3f845907e0813f3",
+    "live_hwinfo_qualified": false,
+    "native_console": null,
+    "platform": "linux",
+    "python": "3.12.16",
+    "result": "pass",
+    "source": {
+      "commit": "8ab2d5e811bac914d930748e3836f10b45cedaef",
+      "dirty": false,
+      "tree": "27c5ac6456e59b146ce09d398f5ed3295e05a132"
+    },
+    "verified_launchers": [
+      "hwinfo-term.pyz",
+      "hwinfo-term.py"
+    ],
+    "verified_operations": [
+      "read_only_diagnostics",
+      "demo_capture",
+      "capture_selection_and_budget",
+      "session_summary",
+      "historical_snapshot",
+      "csv_export"
+    ],
+    "verified_wheel": {
+      "filename": "hwinfo_term-0.2.0-py3-none-any.whl",
+      "matched_application_modules": 16,
+      "sha256": "0cb1ef72878a3d89127e49246e3fa27c579dce31f07d25a4ffdf8959afbece55",
+      "version": "0.2.0"
+    },
+    "version": "0.2.0"
+  },
+  "platform": "linux",
+  "portable_artifact": {
+    "archive_bytes": 512981,
+    "archive_sha256": "637855a709aaa6d3dbdeb1a6ef911dd64a17f04dd19621e3f3f845907e0813f3",
+    "id": 16135396200,
+    "wrapper_sha256": "f6c932cba8bd1c460072498f72f6d67a7910597a549d7fa6595b3acee4a63401"
+  },
+  "private_windows_runtime_executed_locally": false,
+  "python": "3.12.16",
+  "result": "pass",
+  "runtime_archive_sha256": "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159",
+  "scope": "download verification, structural checks, Linux application execution and deterministic cross-platform rebuild; Windows execution is recorded separately by the hosted report",
+  "source": {
+    "commit": "8ab2d5e811bac914d930748e3836f10b45cedaef",
+    "dirty": false,
+    "tree": "27c5ac6456e59b146ce09d398f5ed3295e05a132"
+  },
+  "standalone_artifact": {
+    "archive_bytes": 24978985,
+    "archive_sha256": "cc9324f7da2b2c423db11b478be043aca59a20d32a7a541031c27c206c736408",
+    "id": 16135557435,
+    "wrapper_bytes": 12719964,
+    "wrapper_sha256": "48d8a2558817fd348ed45c8364497ee7e4d2a981a767b7b36e767b9e9ec12ba2"
+  },
+  "standalone_job": 147210918736,
+  "verification_source": {
+    "public_commit": "8ab2d5e811bac914d930748e3836f10b45cedaef",
+    "script_normalization": "UTF-8 with LF line endings",
+    "script_sha256": {
+      "build_portable.py": "3510b32461aced2630239c9f919f638afb56947a3f7a5e614db76ad157a1167d",
+      "build_standalone.py": "6612c1a7c9de1b062f43d9b9afd341c415bf1a52715b6d925d8ed2239e710aaa",
+      "qualify_windows_console.py": "55db7e2a26ce85492c955d625cb9c97d604ad7a61dc3a53743d4cb4742fcb365",
+      "verify_portable.py": "301b21475236a97c3335c04c22e7c8963d22164944181be9cbd3a81c05e8f912",
+      "verify_standalone.py": "cb4c688251b7795c9a4e9726cc1df1b4303286c5ab6be867cbdc2084a43447d3",
+      "windows_runtime.json": "aff8788a67f6db4f60a2deacd4bb5a64902615d65d437d54de666605e17f632c"
+    },
+    "tree": "27c5ac6456e59b146ce09d398f5ed3295e05a132"
+  },
+  "workflow_run": 47986589397
+}

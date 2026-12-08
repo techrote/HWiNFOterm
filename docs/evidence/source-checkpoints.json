@@ -1,0 +1,108 @@
+{
+  "branch": "qualification/checkpoints-20261208",
+  "description": "Each public snapshot has exactly the same complete Git tree as the locally measured source checkpoint. Commit identities differ because snapshots were published through the GitHub API. Original report identities are preserved.",
+  "checkpoints": [
+    {
+      "local": "758debee2948f475811b28c43640a0b98da0ad29",
+      "remote": "fa334ad896d6185015b281a32cbb7d1683e7bc4b",
+      "tree": "a383b607857aa44f3b666c8b1397842f850aecd4",
+      "purpose": "Completed 30-minute POSIX terminal qualification"
+    },
+    {
+      "local": "c68043e959b8368b8ad83fac3a8294a6e6897807",
+      "remote": "ca7e64ea10d2f520f46ca6b07368638f15cc261b",
+      "tree": "c0a2d93f31cf071d8ac446d1cf88065ed3c4b653",
+      "purpose": "Parser mutation, concurrency, retention and performance qualification"
+    },
+    {
+      "local": "fa8d6ea6758d1b9be4ce1095d613a6498bfaf88d",
+      "remote": "daf9bcaf1b16a513627dbf0f1d22f676783d79d4",
+      "tree": "346e42f2abba8418153cbcea24426d2d0041020b",
+      "purpose": "Independent session statistics qualification"
+    },
+    {
+      "local": "9b523614d7f2eb65cadbe3d4a856123cd615582a",
+      "remote": "af0f43c695d3abb4224978af25e9b283b105879d",
+      "tree": "5f584780ed6d2efd7da9dd53c42247fa2c934b92",
+      "purpose": "Measured history-budget allocation comparison"
+    },
+    {
+      "local": "37383f0d5da4e1616bab787d3014e65b8aed865d",
+      "remote": "c9639121f818460dee6865ed9320b608bb6be171",
+      "tree": "91fb0b5ffbda526f8b0dee7b614e36b87932a294",
+      "purpose": "Independent replay and summary semantics qualification"
+    },
+    {
+      "local": "1c784c753371abc159486c0104f60100444a1f0f",
+      "remote": "0693a27180c3aa17b712dc389947b03a78d20c5c",
+      "tree": "fecbe06d1f614ba34394e3ddaa92124bb147893d",
+      "purpose": "History-disabled source-tracking allocation comparison"
+    },
+    {
+      "local": "cbe9fbbd8a2bda8607083bba33c01031c3a6909d",
+      "remote": "d7df3274413a0dcb6b3ab52e29204a1dc31aee4d",
+      "tree": "9176a97ec19f831468cca933cdd62d36d58f9154",
+      "purpose": "Large-catalogue churn and retention qualification"
+    },
+    {
+      "local": "cef44ed8176ab8b67955024027bc64c4052b73fe",
+      "remote": "9c99c91177211b88ee06cb080683dab07c4d0535",
+      "tree": "9f235137a726fb5ae7b0c7fb8f7a759abaf739cd",
+      "purpose": "Recording limits and long terminal qualification source"
+    },
+    {
+      "local": "f45f2d7b83c8ec39d67be97d6c403e47a17065df",
+      "remote": "8c7548eeef9955398b06d2dcf17c64e3167e5ba6",
+      "tree": "41cbb848e348cd8406be3eafe1b91f52d63c4044",
+      "purpose": "Backward readability of bounded recording extensions"
+    },
+    {
+      "local": "a76334605dc46e0daa7b33cbef5cdf54d230ce7a",
+      "remote": "d563a7a1c15cf0ed86982447054429b097b316eb",
+      "tree": "15374e74e2fe4231bcf85fd70304be02a40389b4",
+      "purpose": "Real compact Cards and Recent terminal qualification"
+    },
+    {
+      "local": "7292ca7342bdcaf9c679fe74245a26e0f9a07da9",
+      "remote": "53d04205509f82db8d0e6e275226cea2ae2f6574",
+      "tree": "3ce9d5e1d758aab3fe2f68c76b93ab6ebd5b6e61",
+      "purpose": "Real compact dedicated History terminal qualification"
+    },
+    {
+      "local": "69b90c563b9b3c4de06cb11c9dcc773aa9332891",
+      "remote": "9d28a3881c0944c13c8e68e2b3b6aa847b74667c",
+      "tree": "d05fc555baa4a545a735f58c94b345a0c56a46e9",
+      "purpose": "Real terminal exact query, dialog feedback and viewport navigation workflows"
+    },
+    {
+      "local": "15231c8d221214cf11a5e966126c6122fc6f7dc5",
+      "remote": "e840d410988639a91b0c2a99fbe73d4892a91c14",
+      "tree": "2fb5c40a7537726fba1f491c56387ad47ae8a694",
+      "purpose": "Real terminal pointer transactions and background-save qualification"
+    },
+    {
+      "local": "3653f46cff87f62e19e60335530dda9f000f0413",
+      "remote": "3c9cc6f00d1fe1352623b7aaee538d53a3cd0c51",
+      "tree": "581326a45de891001797fc429a8a19621fa80916",
+      "purpose": "Frozen source for the 90-minute POSIX terminal campaign"
+    },
+    {
+      "local": "91e71d7f17931afcff1384136a11a9822e138339",
+      "remote": "e4f4330febfa175e9d28a9c936d024b87b2f2ef2",
+      "tree": "487c54b2621cccfefa14469eb169d7c8bfefd1f0",
+      "purpose": "Real terminal collection paging and visible keyboard action targets"
+    },
+    {
+      "local": "c22485211398125ebc88e7f956b0d14d92141626",
+      "remote": "c94dac4deca4078d4bc7eac0bd1aaeb7016f8bb7",
+      "tree": "9ba67fd1d889136f55c6a996a4caef1206c9f8ae",
+      "purpose": "Recording encoding allocation and elapsed-time comparison before bounded encoding"
+    },
+    {
+      "local": "66c5a72be3fc456bbb40639dc65e9586fdb40262",
+      "remote": "b2d04d231580acf61906a0d6ef7071b7d092e0c5",
+      "tree": "bed8454a664db0e7283a60da25f12264dddd8ed7",
+      "purpose": "Recording encoding allocation and elapsed-time comparison after bounded encoding"
+    }
+  ]
+}

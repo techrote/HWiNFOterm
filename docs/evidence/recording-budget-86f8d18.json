@@ -1,0 +1,42 @@
+{
+  "result": "pass",
+  "qualified_at_utc": "2026-12-08T03:43:10.925981+00:00",
+  "source": {
+    "commit": "86f8d18e1cd3b4bd23acd3081f6cf95d2f40aec0",
+    "dirty": false,
+    "tree": "418e31a02b1b020b5eb2919b6fe855c804b22e54"
+  },
+  "archive": "HWiNFOterm-0.2.0-86f8d18e1cd3-portable.zip",
+  "archive_sha256": "c36205d0e87bf3f822068fb74f3dced6adc49c527d82c6a4eae0b892138b7fb1",
+  "application_sha256": "59f8d63dc4799a46222d062991001e0fb99ab209273584477f6953d4efe02ec9",
+  "harness_sha256": "28fcb2c7e7bdda6c1eae6a2f51874ac953b73bd69cb41c3fd7958c55fe045c9b",
+  "platform": "linux",
+  "python": "3.12.16",
+  "synthetic": true,
+  "live_hwinfo_qualified": false,
+  "maximum_capture_process_seconds": 300,
+  "capture_process_wall_seconds": 194.358846258001,
+  "recorded_elapsed_seconds": 193.75021766099962,
+  "budget_bytes": 1048576,
+  "recording_bytes": 1047360,
+  "unused_budget_bytes": 1216,
+  "recording_sha256": "09e3e14203e24c14f6612fafbce58bf6a1448846bad693f22e7843aa31469c2d",
+  "snapshots": 776,
+  "csv_rows": 4656,
+  "complete": true,
+  "end_reason": "size",
+  "final_timeline_equals_last_observation": true,
+  "capture_selection": {
+    "query": "",
+    "keys": []
+  },
+  "verified_operations": [
+    "actual_size_stop",
+    "whole_jsonl_records",
+    "recorded_prefix_timing",
+    "selection_and_budget_metadata",
+    "session_summary",
+    "historical_snapshot",
+    "csv_export"
+  ]
+}

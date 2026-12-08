@@ -1,0 +1,218 @@
+{
+  "result": "interrupted",
+  "source_commit": "96030691ee271f60db507c052ac3ff15f53d1978",
+  "source_tree": "8e9541629fd754b9ed7db9c5ce12ef365f217315",
+  "source_dirty": false,
+  "harness_sha256": "05bd758ade4d643545e2011500762714c163edd9e591067f451ccd591afee55d",
+  "synthetic": true,
+  "live_hwinfo_qualified": false,
+  "platform": "linux",
+  "python": "3.12.16",
+  "requested_seconds": 7200.0,
+  "sensors": 1000,
+  "colour": "256",
+  "actions": 397,
+  "resizes": 48,
+  "output_bytes": 23390453,
+  "peak_rss_kib": 67432,
+  "peak_fds": 3,
+  "resource_samples": [
+    {
+      "elapsed_seconds": 30.01344698399953,
+      "rss_kib": 47840,
+      "fds": 3,
+      "cpu_seconds": 3.14
+    },
+    {
+      "elapsed_seconds": 60.104273201999604,
+      "rss_kib": 62208,
+      "fds": 3,
+      "cpu_seconds": 4.39
+    },
+    {
+      "elapsed_seconds": 90.11430092499995,
+      "rss_kib": 63288,
+      "fds": 3,
+      "cpu_seconds": 9.16
+    },
+    {
+      "elapsed_seconds": 120.11479567999959,
+      "rss_kib": 63560,
+      "fds": 3,
+      "cpu_seconds": 12.91
+    },
+    {
+      "elapsed_seconds": 150.1254119639998,
+      "rss_kib": 63884,
+      "fds": 3,
+      "cpu_seconds": 15.33
+    },
+    {
+      "elapsed_seconds": 180.15342615600002,
+      "rss_kib": 64812,
+      "fds": 3,
+      "cpu_seconds": 19.68
+    },
+    {
+      "elapsed_seconds": 210.2430133809994,
+      "rss_kib": 65080,
+      "fds": 3,
+      "cpu_seconds": 24.96
+    },
+    {
+      "elapsed_seconds": 240.31721371899948,
+      "rss_kib": 65360,
+      "fds": 3,
+      "cpu_seconds": 28.58
+    },
+    {
+      "elapsed_seconds": 270.3277175659996,
+      "rss_kib": 65360,
+      "fds": 3,
+      "cpu_seconds": 31.23
+    },
+    {
+      "elapsed_seconds": 300.35117335799987,
+      "rss_kib": 65912,
+      "fds": 3,
+      "cpu_seconds": 37.76
+    },
+    {
+      "elapsed_seconds": 330.42210176199933,
+      "rss_kib": 65912,
+      "fds": 3,
+      "cpu_seconds": 41.16
+    },
+    {
+      "elapsed_seconds": 360.4991664199997,
+      "rss_kib": 65912,
+      "fds": 3,
+      "cpu_seconds": 43.75
+    },
+    {
+      "elapsed_seconds": 390.51630411299993,
+      "rss_kib": 66056,
+      "fds": 3,
+      "cpu_seconds": 48.94
+    },
+    {
+      "elapsed_seconds": 420.56211884499953,
+      "rss_kib": 66060,
+      "fds": 3,
+      "cpu_seconds": 53.88
+    },
+    {
+      "elapsed_seconds": 450.5767833579994,
+      "rss_kib": 66060,
+      "fds": 3,
+      "cpu_seconds": 56.47
+    },
+    {
+      "elapsed_seconds": 480.5773345739999,
+      "rss_kib": 66192,
+      "fds": 3,
+      "cpu_seconds": 59.64
+    },
+    {
+      "elapsed_seconds": 510.63542585199957,
+      "rss_kib": 66348,
+      "fds": 3,
+      "cpu_seconds": 65.55
+    },
+    {
+      "elapsed_seconds": 540.6809423779996,
+      "rss_kib": 66500,
+      "fds": 3,
+      "cpu_seconds": 68.3
+    },
+    {
+      "elapsed_seconds": 570.7188358630001,
+      "rss_kib": 66608,
+      "fds": 3,
+      "cpu_seconds": 70.54
+    },
+    {
+      "elapsed_seconds": 600.7603865739993,
+      "rss_kib": 66964,
+      "fds": 3,
+      "cpu_seconds": 76.94
+    },
+    {
+      "elapsed_seconds": 630.7822187309994,
+      "rss_kib": 67120,
+      "fds": 3,
+      "cpu_seconds": 80.93
+    },
+    {
+      "elapsed_seconds": 660.872948446,
+      "rss_kib": 67272,
+      "fds": 3,
+      "cpu_seconds": 83.34
+    },
+    {
+      "elapsed_seconds": 690.929886766,
+      "rss_kib": 67428,
+      "fds": 3,
+      "cpu_seconds": 87.89
+    },
+    {
+      "elapsed_seconds": 721.0061128289999,
+      "rss_kib": 67428,
+      "fds": 3,
+      "cpu_seconds": 92.6
+    },
+    {
+      "elapsed_seconds": 751.0133465879999,
+      "rss_kib": 67428,
+      "fds": 3,
+      "cpu_seconds": 95.43
+    },
+    {
+      "elapsed_seconds": 781.068108814,
+      "rss_kib": 67428,
+      "fds": 3,
+      "cpu_seconds": 98.62
+    },
+    {
+      "elapsed_seconds": 811.1633824,
+      "rss_kib": 67432,
+      "fds": 3,
+      "cpu_seconds": 104.51
+    }
+  ],
+  "failures": [
+    "Qualification report write failed with ENOSPC on the shared workspace volume; the controller terminated its worker during cleanup. Completion and terminal restoration were not verified for this attempt."
+  ],
+  "module_sha256": {
+    "src/hwinfo_term/__init__.py": "45adf23c0d6c5d195d53a3b69090ab638d28aa66a9ca144daff6deeae0c59c46",
+    "src/hwinfo_term/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
+    "src/hwinfo_term/analytics.py": "a52b8b516f6e7b05e786176d47e86af0fddb5a7fb1eca79ff565a0b79d08ba16",
+    "src/hwinfo_term/cli.py": "0125fee90447bb8da8f824823683a8dec19c17c16e2d7c773168fe12ddfd0342",
+    "src/hwinfo_term/config.py": "e9aa104a16f5475728c305c629f95ad8c974bb3fb4983647913c40bf3e80b738",
+    "src/hwinfo_term/diagnostics.py": "08414d5f1cb02bfeccf5284c94454df8d1ac2035145ffbef989947de42e33687",
+    "src/hwinfo_term/history.py": "ed75a8ce90ca0566a8a2d9f733078f87bdab3c59dd25ff6750338074951565cc",
+    "src/hwinfo_term/hwinfo.py": "46c50fb0282a060321ebc1050104242bcb8f892c8d11ad0e0e335e573302460b",
+    "src/hwinfo_term/model.py": "a462622cbc2430096dd64481522c47e8d81b447a618de99aec7df3d1f7aaa7e7",
+    "src/hwinfo_term/queries.py": "9e97440fa3a786f3f6f9b398bfd21f53254d003174cf43d797e83411ea615d40",
+    "src/hwinfo_term/session_stats.py": "4190a1dda431c20172fed22020c5b5228190d942919e10623719295163d9f809",
+    "src/hwinfo_term/sessions.py": "1a8a546e7feb107498fcb7b4d62c93eb06ed98f51413e7b88ff86a099426572a",
+    "src/hwinfo_term/terminal.py": "0d6f09fe3583729b71c678abba68be30db641963d509a979cee843a88f497f85",
+    "src/hwinfo_term/theme.py": "78b0a0f3891931fca73e4318eae6287a9b9303496ea80a338d1b0e7353ebdc4c",
+    "src/hwinfo_term/tui.py": "d91ecf01f3784462a606aa82135e6dc5d86b2d5ffae5c3cd0432257259310dc9",
+    "src/hwinfo_term/windows_input.py": "2deb928e921a684248a70c36c82c81ec717f28e7c395f2856ec8797e149090fd"
+  },
+  "elapsed_seconds": 811.1633824,
+  "telemetry": {
+    "elapsed_seconds": 810.2124369200001,
+    "polls": 3120,
+    "samples": 3094,
+    "interruptions": 26,
+    "records": 2024,
+    "history_samples": 160904,
+    "history_budget": 250000,
+    "retired_records": 1024,
+    "retired_budget": 1024,
+    "threads": 3
+  },
+  "interruption_recorded_at_utc": "2026-12-08T02:56:00Z"
+}

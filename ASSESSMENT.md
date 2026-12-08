@@ -2,6 +2,10 @@
 
 Review date: 2026-11-04
 
+This historical source comparison and its initial eight-test verification are preserved from the first implementation. For the subsequent HWiNFOterm correctness audit, repairs, expanded validation, and remaining platform acceptance, see [the quality audit](docs/quality-audit-2026-11-04.md).
+
+For the December 2026 implementation, use the [monitoring and session guide](docs/monitoring-guide.md), [visual tour](docs/interface-tour.md), and [current qualification index](docs/qualification.md). They cover the later recording/replay workflow, statistical review, keyboard-complete controls, bounded telemetry retention, native Windows fixtures and distribution checks. The historical verification counts below describe the November checkpoint only.
+
 This assessment is based on the checked-in source in [DashMinimix](https://github.com/techrote/DashMinimix), rather than treating its README as a complete specification. HWiNFOterm was created independently in an initially empty target repository. No DashMinimix source files or implementation code were copied.
 
 ## What the source actually contains

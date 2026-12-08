@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "source_commit": "cbe9fbbd8a2bda8607083bba33c01031c3a6909d",
+  "worktree_dirty": false,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "phases": {
+    "churn": {
+      "result": "pass",
+      "history_budget": 250000,
+      "retired_limit": 1024,
+      "rows": [
+        {
+          "readings": 1000,
+          "identity_pool": 3000,
+          "fill_observations": 250,
+          "churn_observations": 100,
+          "accepted_observations": 351,
+          "filled_samples": 250000,
+          "maximum_retained_samples": 250000,
+          "maximum_records": 2024,
+          "maximum_retired_records": 1024,
+          "final_retained_samples": 941,
+          "final_retired_records": 0,
+          "filled_traced_bytes": 21312996,
+          "filled_peak_traced_bytes": 21313640,
+          "final_traced_bytes": 3185168,
+          "peak_traced_bytes": 21499464,
+          "clock_resets": 1,
+          "interruptions": 15
+        },
+        {
+          "readings": 5000,
+          "identity_pool": 15000,
+          "fill_observations": 50,
+          "churn_observations": 100,
+          "accepted_observations": 151,
+          "filled_samples": 250000,
+          "maximum_retained_samples": 250000,
+          "maximum_records": 6024,
+          "maximum_retired_records": 1024,
+          "final_retained_samples": 4706,
+          "final_retired_records": 0,
+          "filled_traced_bytes": 26914420,
+          "filled_peak_traced_bytes": 26915064,
+          "final_traced_bytes": 15427456,
+          "peak_traced_bytes": 35602564,
+          "clock_resets": 1,
+          "interruptions": 15
+        },
+        {
+          "readings": 10000,
+          "identity_pool": 30000,
+          "fill_observations": 25,
+          "churn_observations": 100,
+          "accepted_observations": 126,
+          "filled_samples": 250000,
+          "maximum_retained_samples": 250000,
+          "maximum_records": 11024,
+          "maximum_retired_records": 1024,
+          "final_retained_samples": 9411,
+          "final_retired_records": 0,
+          "filled_traced_bytes": 39294748,
+          "filled_peak_traced_bytes": 39295392,
+          "final_traced_bytes": 30846368,
+          "peak_traced_bytes": 63996936,
+          "clock_resets": 1,
+          "interruptions": 15
+        }
+      ],
+      "measurement": "bounded synthetic catalogue replacement; tracemalloc includes store and generated update objects, but excludes prebuilt fixture readings; not RSS or an unbounded leak proof",
+      "elapsed_seconds": 93.698
+    }
+  },
+  "result": "pass"
+}

@@ -1,0 +1,140 @@
+name: Quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.14']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install package
+        run: python -m pip install .
+      - name: Unit and platform integration tests
+        run: python -m unittest discover -s tests -v
+      - name: Compile source
+        run: python -m compileall -q src tests
+      - name: Installed CLI smoke test
+        run: python scripts/smoke_installed.py
+      - name: Real Linux terminal smoke
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.11' }}
+        run: python scripts/soak_tui.py --seconds 30 --sensors 1000 --outage-every 40 --missing-every 31 --report dist/pty-smoke.json
+      - name: Upload terminal smoke evidence
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.python == '3.11' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: HWiNFOterm-terminal-${{ github.event.pull_request.head.sha || github.sha }}
+          path: dist/pty-smoke.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Windows setup and source launcher
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: powershell
+        run: |
+          .\setup.ps1 -Python (Join-Path $env:pythonLocation "python.exe")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path -LiteralPath .venv\Scripts\python.exe -PathType Leaf)) {
+            throw "Setup did not produce the promised virtual-environment interpreter."
+          }
+          .\.venv\Scripts\python.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python.exe -c "import sys; assert '.'.join(map(str, sys.version_info[:2])) == '${{ matrix.python }}', sys.version"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\Start-HWiNFOterm.cmd --demo --once --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  portable:
+    name: Qualified portable package
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Build portable ZIP and source wheel
+        run: |
+          python scripts/build_portable.py --require-clean
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip wheel --no-deps --wheel-dir dist .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Qualify the packaged application
+        run: |
+          $archive = (Get-ChildItem dist/*-portable.zip).FullName
+          $wheel = (Get-ChildItem dist/*.whl).FullName
+          python scripts/verify_portable.py $archive --wheel $wheel --report dist/portable-qualification.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --no-deps --force-reinstall $wheel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/smoke_installed.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload portable evaluator and provenance
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: HWiNFOterm-portable-${{ github.event.pull_request.head.sha || github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  standalone:
+    name: Qualified Windows x64 application
+    needs: portable
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Build separate bundle with pinned official CPython
+        shell: powershell
+        run: |
+          $small = Join-Path $env:RUNNER_TEMP "hwinfo-small-application"
+          python scripts/build_portable.py --require-clean --output-dir $small
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = (Get-ChildItem -LiteralPath $small -Filter "*-portable.zip").FullName
+          python scripts/build_standalone.py $archive --download-runtime --output-dir dist/standalone
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Qualify actual bundled interpreter without system Python fallback
+        shell: powershell
+        run: |
+          $bundle = (Get-ChildItem dist/standalone/*-windows-x64.zip).FullName
+          python scripts/verify_standalone.py $bundle --report dist/standalone/standalone-qualification.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload qualified standalone application and provenance
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: HWiNFOterm-windows-x64-${{ github.event.pull_request.head.sha || github.sha }}
+          path: dist/standalone/
+          if-no-files-found: error
+          retention-days: 30

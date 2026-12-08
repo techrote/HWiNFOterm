@@ -1,0 +1,67 @@
+{
+  "archive": "HWiNFOterm-0.2.0-1bfdecb5da50-portable.zip",
+  "archive_sha256": "943e61485e9e5a4bf15bb23f4a17e677008d787eba61be9fbfbc70ccc5260d07",
+  "live_hwinfo_qualified": false,
+  "native_console": {
+    "application_sha256": "c965d0ab0bb5ade9adb2d48337b8f255f9e87ca6759d7737648993bbf17d5e4b",
+    "live_hwinfo_qualified": false,
+    "loaded_application_modules": [
+      "hwinfo_term",
+      "hwinfo_term.analytics",
+      "hwinfo_term.cli",
+      "hwinfo_term.config",
+      "hwinfo_term.diagnostics",
+      "hwinfo_term.history",
+      "hwinfo_term.hwinfo",
+      "hwinfo_term.model",
+      "hwinfo_term.queries",
+      "hwinfo_term.sessions",
+      "hwinfo_term.terminal",
+      "hwinfo_term.theme",
+      "hwinfo_term.tui",
+      "hwinfo_term.windows_input"
+    ],
+    "manual_windows_terminal_qualified": false,
+    "operations": [
+      "dashboard",
+      "cards",
+      "resize",
+      "command_palette",
+      "dialog_ctrl_c_exit"
+    ],
+    "resized_to": [
+      68,
+      18
+    ],
+    "result": "pass",
+    "terminal_restored": true,
+    "version": "0.2.0"
+  },
+  "platform": "win32",
+  "python": "3.11.9",
+  "result": "pass",
+  "source": {
+    "commit": "1bfdecb5da50b4a3f14d787965d8786aacd34419",
+    "dirty": false,
+    "tree": "714548b769a742bf2af290f2ddfff3511a1c55c0"
+  },
+  "verified_launchers": [
+    "hwinfo-term.pyz",
+    "hwinfo-term.py",
+    "Start-HWiNFOterm.cmd"
+  ],
+  "verified_operations": [
+    "read_only_diagnostics",
+    "demo_capture",
+    "session_summary",
+    "historical_snapshot",
+    "csv_export"
+  ],
+  "verified_wheel": {
+    "filename": "hwinfo_term-0.2.0-py3-none-any.whl",
+    "matched_application_modules": 16,
+    "sha256": "b381329cb277042a10946c6dbc57261b4aa6573934cf4aeacbd56b8fc48c7ab0",
+    "version": "0.2.0"
+  },
+  "version": "0.2.0"
+}

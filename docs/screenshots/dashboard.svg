@@ -1,0 +1,739 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1052" height="680" viewBox="0 0 1052 680" role="img" aria-labelledby="title description">
+<title id="title">HWiNFOterm dashboard — simulated demo data</title>
+<desc id="description">A reproducible rendering of the application cell grid, using synthetic readings. This is not live hardware telemetry.</desc>
+<metadata>{"columns": 120, "rows": 36, "simulated": true, "source_sha256": "d00c0ebbceba885c34b1c88a6654e61e9076425d83411daa5fd74ce2fddfbd7d", "version": "0.2.0"}</metadata>
+<rect width="100%" height="100%" rx="8" fill="#0b1016"/>
+<g font-family="Cascadia Mono,DejaVu Sans Mono,monospace" font-size="14" xml:space="preserve">
+<rect x="16" y="16" width="8.5" height="18" fill="#0b1016"/>
+<rect x="24.5" y="16" width="34" height="18" fill="#7ddbb0"/>
+<rect x="58.5" y="16" width="977.5" height="18" fill="#0b1016"/>
+<text x="24.5" y="30" fill="#071014" font-weight="700" textLength="34" lengthAdjust="spacingAndGlyphs">HIDE</text>
+<text x="75.5" y="30" fill="#7ddbb0" font-weight="700" textLength="85" lengthAdjust="spacingAndGlyphs">HWiNFOterm</text>
+<text x="160.5" y="30" fill="#a9b8c5" font-weight="400" textLength="136" lengthAdjust="spacingAndGlyphs">  SIMULATED DATA</text>
+<text x="951" y="30" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:05:20</text>
+<rect x="16" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="24.5" y="34" width="93.5" height="18" fill="#7ddbb0"/>
+<rect x="118" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="126.5" y="34" width="76.5" height="18" fill="#182430"/>
+<rect x="203" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="211.5" y="34" width="76.5" height="18" fill="#182430"/>
+<rect x="288" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="296.5" y="34" width="68" height="18" fill="#182430"/>
+<rect x="364.5" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="373" y="34" width="59.5" height="18" fill="#182430"/>
+<rect x="432.5" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="441" y="34" width="68" height="18" fill="#182430"/>
+<rect x="509" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="517.5" y="34" width="59.5" height="18" fill="#182430"/>
+<rect x="577" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="585.5" y="34" width="68" height="18" fill="#182430"/>
+<rect x="653.5" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="662" y="34" width="51" height="18" fill="#182430"/>
+<rect x="713" y="34" width="323" height="18" fill="#0b1016"/>
+<text x="24.5" y="48" fill="#071014" font-weight="700" textLength="93.5" lengthAdjust="spacingAndGlyphs"> Dashboard </text>
+<text x="126.5" y="48" fill="#a9b8c5" font-weight="400" textLength="76.5" lengthAdjust="spacingAndGlyphs"> Sensors </text>
+<text x="211.5" y="48" fill="#a9b8c5" font-weight="400" textLength="76.5" lengthAdjust="spacingAndGlyphs"> History </text>
+<text x="296.5" y="48" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs"> Recent </text>
+<text x="373" y="48" fill="#a9b8c5" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs"> Cards </text>
+<text x="441" y="48" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs"> Alerts </text>
+<text x="517.5" y="48" fill="#a9b8c5" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs"> Theme </text>
+<text x="585.5" y="48" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs"> Source </text>
+<text x="662" y="48" fill="#a9b8c5" font-weight="400" textLength="51" lengthAdjust="spacingAndGlyphs"> Help </text>
+<text x="849" y="48" fill="#35bb99" font-weight="700" textLength="178.5" lengthAdjust="spacingAndGlyphs">[ Commands · Ctrl+P ]</text>
+<rect x="16" y="52" width="1020" height="18" fill="#182430"/>
+<text x="24.5" y="66" fill="#69d391" font-weight="400" textLength="714" lengthAdjust="spacingAndGlyphs">DEMO  ·  6 readings  ·  last change 0.0s ago  ·  SIMULATED DATA · explicit demo mode</text>
+<rect x="16" y="70" width="17" height="18" fill="#101923"/>
+<rect x="33" y="70" width="119" height="18" fill="#182430"/>
+<rect x="152" y="70" width="374" height="18" fill="#101923"/>
+<rect x="526" y="70" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="70" width="17" height="18" fill="#101923"/>
+<rect x="551.5" y="70" width="136" height="18" fill="#182430"/>
+<rect x="687.5" y="70" width="340" height="18" fill="#101923"/>
+<rect x="1027.5" y="70" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="84" fill="#7ddbb0" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">┌─</text>
+<text x="33" y="84" fill="#7ddbb0" font-weight="700" textLength="119" lengthAdjust="spacingAndGlyphs"> LIVE METRICS </text>
+<text x="152" y="84" fill="#7ddbb0" font-weight="400" textLength="306" lengthAdjust="spacingAndGlyphs">────────────────────────────────────</text>
+<text x="458" y="84" fill="#f0c75e" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">[x]</text>
+<text x="483.5" y="84" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">[□]</text>
+<text x="509" y="84" fill="#7ddbb0" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">─┐</text>
+<text x="526" y="84" fill="#5b7485" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="84" fill="#304250" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">┌─</text>
+<text x="551.5" y="84" fill="#7ddbb0" font-weight="700" textLength="136" lengthAdjust="spacingAndGlyphs"> SENSOR CATALOG </text>
+<text x="687.5" y="84" fill="#304250" font-weight="400" textLength="272" lengthAdjust="spacingAndGlyphs">────────────────────────────────</text>
+<text x="959.5" y="84" fill="#f0c75e" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">[x]</text>
+<text x="985" y="84" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">[□]</text>
+<text x="1010.5" y="84" fill="#304250" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">─┐</text>
+<rect x="16" y="88" width="510" height="18" fill="#101923"/>
+<rect x="526" y="88" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="88" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="88" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="102" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="102" fill="#e5edf3" font-weight="400" textLength="425" lengthAdjust="spacingAndGlyphs"> ◆ Total CPU Utility                              </text>
+<text x="449.5" y="102" fill="#7ddbb0" font-weight="700" textLength="51" lengthAdjust="spacingAndGlyphs">59.9 %</text>
+<text x="517.5" y="102" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="102" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="551.5" y="102" fill="#a9b8c5" font-weight="400" textLength="178.5" lengthAdjust="spacingAndGlyphs">6 readings · 6 pinned</text>
+<text x="1019" y="102" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="106" width="17" height="18" fill="#101923"/>
+<rect x="33" y="106" width="459" height="18" fill="#182430"/>
+<rect x="492" y="106" width="34" height="18" fill="#101923"/>
+<rect x="526" y="106" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="106" width="17" height="18" fill="#101923"/>
+<rect x="551.5" y="106" width="110.5" height="18" fill="#1c4145"/>
+<rect x="662" y="106" width="85" height="18" fill="#101923"/>
+<rect x="747" y="106" width="59.5" height="18" fill="#1c4145"/>
+<rect x="806.5" y="106" width="221" height="18" fill="#101923"/>
+<rect x="1027.5" y="106" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="120" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="120" fill="#11202c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="41.5" y="120" fill="#112531" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="50" y="120" fill="#122b36" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="58.5" y="120" fill="#122f3a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="67" y="120" fill="#13343f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="75.5" y="120" fill="#133944" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="84" y="120" fill="#133e48" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="92.5" y="120" fill="#14444d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="101" y="120" fill="#144851" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="109.5" y="120" fill="#154d56" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="118" y="120" fill="#15525b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="126.5" y="120" fill="#155860" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="135" y="120" fill="#165d65" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="143.5" y="120" fill="#16626a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="152" y="120" fill="#17666e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="160.5" y="120" fill="#176c72" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="169" y="120" fill="#197275" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="177.5" y="120" fill="#1c7778" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="186" y="120" fill="#1e7d7b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="194.5" y="120" fill="#20827d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="203" y="120" fill="#228880" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="211.5" y="120" fill="#248d83" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="220" y="120" fill="#269386" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="228.5" y="120" fill="#299989" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="237" y="120" fill="#2a9e8b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="245.5" y="120" fill="#2da48e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="254" y="120" fill="#2fa991" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="262.5" y="120" fill="#31af94" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="271" y="120" fill="#33b597" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="279.5" y="120" fill="#35bb99" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="288" y="120" fill="#37bf9c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="296.5" y="120" fill="#3ac59e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="305" y="120" fill="#6d7c89" font-weight="400" textLength="187" lengthAdjust="spacingAndGlyphs">░░░░░░░░░░░░░░░░░░░░░░</text>
+<text x="517.5" y="120" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="120" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="551.5" y="120" fill="#7ddbb0" font-weight="700" textLength="17" lengthAdjust="spacingAndGlyphs">◆ </text>
+<text x="568.5" y="120" fill="#e5edf3" font-weight="700" textLength="93.5" lengthAdjust="spacingAndGlyphs">CPU Package</text>
+<text x="747" y="120" fill="#7ddbb0" font-weight="700" textLength="59.5" lengthAdjust="spacingAndGlyphs">60.7 °C</text>
+<text x="1019" y="120" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="124" width="510" height="18" fill="#101923"/>
+<rect x="526" y="124" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="124" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="124" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="138" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="138" fill="#e5edf3" font-weight="400" textLength="416.5" lengthAdjust="spacingAndGlyphs"> › ◆ CPU Package                                 </text>
+<text x="441" y="138" fill="#7ddbb0" font-weight="700" textLength="59.5" lengthAdjust="spacingAndGlyphs">60.7 °C</text>
+<text x="517.5" y="138" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="138" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="551.5" y="138" fill="#7ddbb0" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">◆ </text>
+<text x="568.5" y="138" fill="#e5edf3" font-weight="400" textLength="178.5" lengthAdjust="spacingAndGlyphs">Total CPU Utility    </text>
+<text x="747" y="138" fill="#7ddbb0" font-weight="700" textLength="51" lengthAdjust="spacingAndGlyphs">59.9 %</text>
+<text x="1019" y="138" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="142" width="17" height="18" fill="#101923"/>
+<rect x="33" y="142" width="459" height="18" fill="#182430"/>
+<rect x="492" y="142" width="34" height="18" fill="#101923"/>
+<rect x="526" y="142" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="142" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="142" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="156" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="156" fill="#11202c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="41.5" y="156" fill="#112531" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="50" y="156" fill="#122b36" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="58.5" y="156" fill="#122f3a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="67" y="156" fill="#13343f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="75.5" y="156" fill="#133944" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="84" y="156" fill="#133e48" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="92.5" y="156" fill="#14444d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="101" y="156" fill="#144851" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="109.5" y="156" fill="#154d56" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="118" y="156" fill="#15525b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="126.5" y="156" fill="#155860" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="135" y="156" fill="#165d65" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="143.5" y="156" fill="#16626a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="152" y="156" fill="#17666e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="160.5" y="156" fill="#176c72" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="169" y="156" fill="#197275" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="177.5" y="156" fill="#1c7778" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="186" y="156" fill="#1e7d7b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="194.5" y="156" fill="#20827d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="203" y="156" fill="#228880" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="211.5" y="156" fill="#248d83" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="220" y="156" fill="#269386" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="228.5" y="156" fill="#299989" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="237" y="156" fill="#2a9e8b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="245.5" y="156" fill="#2da48e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="254" y="156" fill="#2fa991" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="262.5" y="156" fill="#31af94" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="271" y="156" fill="#33b597" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="279.5" y="156" fill="#35bb99" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="288" y="156" fill="#37bf9c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="296.5" y="156" fill="#3ac59e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="305" y="156" fill="#41c7a0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="313.5" y="156" fill="#6d7c89" font-weight="400" textLength="178.5" lengthAdjust="spacingAndGlyphs">░░░░░░░░░░░░░░░░░░░░░</text>
+<text x="517.5" y="156" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="156" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="551.5" y="156" fill="#7ddbb0" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">◆ </text>
+<text x="568.5" y="156" fill="#e5edf3" font-weight="400" textLength="178.5" lengthAdjust="spacingAndGlyphs">GPU Core Load        </text>
+<text x="747" y="156" fill="#7ddbb0" font-weight="700" textLength="42.5" lengthAdjust="spacingAndGlyphs">9.8 %</text>
+<text x="1019" y="156" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="160" width="510" height="18" fill="#101923"/>
+<rect x="526" y="160" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="160" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="160" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="174" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="174" fill="#e5edf3" font-weight="400" textLength="433.5" lengthAdjust="spacingAndGlyphs"> ◆ GPU Core Load                                   </text>
+<text x="458" y="174" fill="#7ddbb0" font-weight="700" textLength="42.5" lengthAdjust="spacingAndGlyphs">9.8 %</text>
+<text x="517.5" y="174" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="174" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="551.5" y="174" fill="#7ddbb0" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">◆ </text>
+<text x="568.5" y="174" fill="#e5edf3" font-weight="400" textLength="178.5" lengthAdjust="spacingAndGlyphs">GPU Temperature      </text>
+<text x="747" y="174" fill="#7ddbb0" font-weight="700" textLength="59.5" lengthAdjust="spacingAndGlyphs">41.6 °C</text>
+<text x="1019" y="174" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="178" width="17" height="18" fill="#101923"/>
+<rect x="33" y="178" width="459" height="18" fill="#182430"/>
+<rect x="492" y="178" width="34" height="18" fill="#101923"/>
+<rect x="526" y="178" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="178" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="178" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="192" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="192" fill="#11202c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="41.5" y="192" fill="#112531" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="50" y="192" fill="#122b36" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="58.5" y="192" fill="#122f3a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="67" y="192" fill="#13343f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="75.5" y="192" fill="#6d7c89" font-weight="400" textLength="416.5" lengthAdjust="spacingAndGlyphs">░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░</text>
+<text x="517.5" y="192" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="192" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="551.5" y="192" fill="#7ddbb0" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">◆ </text>
+<text x="568.5" y="192" fill="#e5edf3" font-weight="400" textLength="178.5" lengthAdjust="spacingAndGlyphs">Physical Memory Load </text>
+<text x="747" y="192" fill="#7ddbb0" font-weight="700" textLength="51" lengthAdjust="spacingAndGlyphs">58.9 %</text>
+<text x="1019" y="192" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="196" width="510" height="18" fill="#101923"/>
+<rect x="526" y="196" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="196" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="196" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="210" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="210" fill="#e5edf3" font-weight="400" textLength="416.5" lengthAdjust="spacingAndGlyphs"> ◆ GPU Temperature                               </text>
+<text x="441" y="210" fill="#7ddbb0" font-weight="700" textLength="59.5" lengthAdjust="spacingAndGlyphs">41.6 °C</text>
+<text x="517.5" y="210" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="210" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="551.5" y="210" fill="#7ddbb0" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">◆ </text>
+<text x="568.5" y="210" fill="#e5edf3" font-weight="400" textLength="178.5" lengthAdjust="spacingAndGlyphs">CPU Fan              </text>
+<text x="747" y="210" fill="#7ddbb0" font-weight="700" textLength="59.5" lengthAdjust="spacingAndGlyphs">843 RPM</text>
+<text x="1019" y="210" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="214" width="17" height="18" fill="#101923"/>
+<rect x="33" y="214" width="459" height="18" fill="#182430"/>
+<rect x="492" y="214" width="34" height="18" fill="#101923"/>
+<rect x="526" y="214" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="214" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="214" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="228" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="228" fill="#11202c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="41.5" y="228" fill="#112531" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="50" y="228" fill="#122b36" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="58.5" y="228" fill="#122f3a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="67" y="228" fill="#13343f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="75.5" y="228" fill="#133944" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="84" y="228" fill="#133e48" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="92.5" y="228" fill="#14444d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="101" y="228" fill="#144851" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="109.5" y="228" fill="#154d56" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="118" y="228" fill="#15525b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="126.5" y="228" fill="#155860" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="135" y="228" fill="#165d65" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="143.5" y="228" fill="#16626a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="152" y="228" fill="#17666e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="160.5" y="228" fill="#176c72" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="169" y="228" fill="#197275" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="177.5" y="228" fill="#1c7778" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="186" y="228" fill="#1e7d7b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="194.5" y="228" fill="#20827d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="203" y="228" fill="#228880" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="211.5" y="228" fill="#248d83" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="220" y="228" fill="#6d7c89" font-weight="400" textLength="272" lengthAdjust="spacingAndGlyphs">░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░</text>
+<text x="517.5" y="228" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="228" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="228" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="232" width="510" height="18" fill="#101923"/>
+<rect x="526" y="232" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="232" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="232" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="246" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="246" fill="#e5edf3" font-weight="400" textLength="425" lengthAdjust="spacingAndGlyphs"> ◆ Physical Memory Load                           </text>
+<text x="449.5" y="246" fill="#7ddbb0" font-weight="700" textLength="51" lengthAdjust="spacingAndGlyphs">58.9 %</text>
+<text x="517.5" y="246" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="246" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="246" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="250" width="17" height="18" fill="#101923"/>
+<rect x="33" y="250" width="459" height="18" fill="#182430"/>
+<rect x="492" y="250" width="34" height="18" fill="#101923"/>
+<rect x="526" y="250" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="250" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="250" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="264" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="264" fill="#11202c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="41.5" y="264" fill="#112531" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="50" y="264" fill="#122b36" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="58.5" y="264" fill="#122f3a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="67" y="264" fill="#13343f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="75.5" y="264" fill="#133944" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="84" y="264" fill="#133e48" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="92.5" y="264" fill="#14444d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="101" y="264" fill="#144851" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="109.5" y="264" fill="#154d56" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="118" y="264" fill="#15525b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="126.5" y="264" fill="#155860" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="135" y="264" fill="#165d65" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="143.5" y="264" fill="#16626a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="152" y="264" fill="#17666e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="160.5" y="264" fill="#176c72" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="169" y="264" fill="#197275" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="177.5" y="264" fill="#1c7778" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="186" y="264" fill="#1e7d7b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="194.5" y="264" fill="#20827d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="203" y="264" fill="#228880" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="211.5" y="264" fill="#248d83" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="220" y="264" fill="#269386" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="228.5" y="264" fill="#299989" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="237" y="264" fill="#2a9e8b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="245.5" y="264" fill="#2da48e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="254" y="264" fill="#2fa991" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="262.5" y="264" fill="#31af94" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="271" y="264" fill="#33b597" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="279.5" y="264" fill="#35bb99" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="288" y="264" fill="#37bf9c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="296.5" y="264" fill="#3ac59e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="305" y="264" fill="#6d7c89" font-weight="400" textLength="187" lengthAdjust="spacingAndGlyphs">░░░░░░░░░░░░░░░░░░░░░░</text>
+<text x="517.5" y="264" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="264" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="264" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="268" width="510" height="18" fill="#101923"/>
+<rect x="526" y="268" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="268" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="268" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="282" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="282" fill="#e5edf3" font-weight="400" textLength="416.5" lengthAdjust="spacingAndGlyphs"> ◆ CPU Fan                                       </text>
+<text x="441" y="282" fill="#7ddbb0" font-weight="700" textLength="59.5" lengthAdjust="spacingAndGlyphs">843 RPM</text>
+<text x="517.5" y="282" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="282" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="282" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="286" width="17" height="18" fill="#101923"/>
+<rect x="33" y="286" width="459" height="18" fill="#182430"/>
+<rect x="492" y="286" width="34" height="18" fill="#101923"/>
+<rect x="526" y="286" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="286" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="286" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="300" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="300" fill="#11202c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="41.5" y="300" fill="#112531" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="50" y="300" fill="#122b36" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="58.5" y="300" fill="#122f3a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="67" y="300" fill="#13343f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="75.5" y="300" fill="#133944" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="84" y="300" fill="#133e48" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="92.5" y="300" fill="#14444d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="101" y="300" fill="#144851" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="109.5" y="300" fill="#154d56" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="118" y="300" fill="#15525b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="126.5" y="300" fill="#155860" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="135" y="300" fill="#165d65" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="143.5" y="300" fill="#16626a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="152" y="300" fill="#17666e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="160.5" y="300" fill="#176c72" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="169" y="300" fill="#197275" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="177.5" y="300" fill="#1c7778" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="186" y="300" fill="#1e7d7b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="194.5" y="300" fill="#20827d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="203" y="300" fill="#228880" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="211.5" y="300" fill="#248d83" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="220" y="300" fill="#269386" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="228.5" y="300" fill="#299989" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="237" y="300" fill="#2a9e8b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="245.5" y="300" fill="#2da48e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="254" y="300" fill="#2fa991" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="262.5" y="300" fill="#31af94" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="271" y="300" fill="#33b597" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="279.5" y="300" fill="#35bb99" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="288" y="300" fill="#37bf9c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="296.5" y="300" fill="#3ac59e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="305" y="300" fill="#41c7a0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="313.5" y="300" fill="#48c9a2" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="322" y="300" fill="#4fcba4" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="330.5" y="300" fill="#54cda5" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="339" y="300" fill="#5bcfa7" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="347.5" y="300" fill="#61d2a9" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="356" y="300" fill="#68d4ab" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="364.5" y="300" fill="#6fd6ac" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="373" y="300" fill="#74d8ae" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="381.5" y="300" fill="#7bdab0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="390" y="300" fill="#81ddb1" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="398.5" y="300" fill="#88dfb3" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="407" y="300" fill="#91deae" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="415.5" y="300" fill="#9ddca5" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="424" y="300" fill="#a5da9d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="432.5" y="300" fill="#b1d793" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="441" y="300" fill="#bcd48a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="449.5" y="300" fill="#c7d180" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="458" y="300" fill="#d2cf76" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="466.5" y="300" fill="#dbcc6e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="475" y="300" fill="#e6ca65" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="483.5" y="300" fill="#f1c75b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="517.5" y="300" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="300" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="300" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="304" width="510" height="18" fill="#101923"/>
+<rect x="526" y="304" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="304" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="304" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="318" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="517.5" y="318" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="318" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="318" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="322" width="510" height="18" fill="#101923"/>
+<rect x="526" y="322" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="322" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="322" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="336" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="517.5" y="336" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="336" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="336" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="340" width="510" height="18" fill="#101923"/>
+<rect x="526" y="340" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="340" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="340" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="354" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="517.5" y="354" fill="#7ddbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="354" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="354" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="358" width="510" height="18" fill="#101923"/>
+<rect x="526" y="358" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="358" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="358" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="372" fill="#7ddbb0" font-weight="400" textLength="510" lengthAdjust="spacingAndGlyphs">└──────────────────────────────────────────────────────────┘</text>
+<text x="534.5" y="372" fill="#304250" font-weight="400" textLength="493" lengthAdjust="spacingAndGlyphs">└────────────────────────────────────────────────────────┘</text>
+<rect x="16" y="376" width="1020" height="18" fill="#0b1016"/>
+<text x="16" y="390" fill="#5b7485" font-weight="400" textLength="510" lengthAdjust="spacingAndGlyphs">────────────────────────────────────────────────────────────</text>
+<text x="526" y="390" fill="#35bb99" font-weight="700" textLength="8.5" lengthAdjust="spacingAndGlyphs">┼</text>
+<text x="534.5" y="390" fill="#5b7485" font-weight="400" textLength="501.5" lengthAdjust="spacingAndGlyphs">───────────────────────────────────────────────────────────</text>
+<rect x="16" y="394" width="17" height="18" fill="#101923"/>
+<rect x="33" y="394" width="136" height="18" fill="#182430"/>
+<rect x="169" y="394" width="357" height="18" fill="#101923"/>
+<rect x="526" y="394" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="394" width="17" height="18" fill="#101923"/>
+<rect x="551.5" y="394" width="153" height="18" fill="#182430"/>
+<rect x="704.5" y="394" width="323" height="18" fill="#101923"/>
+<rect x="1027.5" y="394" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="408" fill="#304250" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">┌─</text>
+<text x="33" y="408" fill="#7ddbb0" font-weight="700" textLength="136" lengthAdjust="spacingAndGlyphs"> RECENT HISTORY </text>
+<text x="169" y="408" fill="#304250" font-weight="400" textLength="289" lengthAdjust="spacingAndGlyphs">──────────────────────────────────</text>
+<text x="458" y="408" fill="#f0c75e" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">[x]</text>
+<text x="483.5" y="408" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">[□]</text>
+<text x="509" y="408" fill="#304250" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">─┐</text>
+<text x="534.5" y="408" fill="#304250" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">┌─</text>
+<text x="551.5" y="408" fill="#7ddbb0" font-weight="700" textLength="153" lengthAdjust="spacingAndGlyphs"> WATCHES &amp; EVENTS </text>
+<text x="704.5" y="408" fill="#304250" font-weight="400" textLength="255" lengthAdjust="spacingAndGlyphs">──────────────────────────────</text>
+<text x="959.5" y="408" fill="#f0c75e" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">[x]</text>
+<text x="985" y="408" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">[□]</text>
+<text x="1010.5" y="408" fill="#304250" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">─┐</text>
+<rect x="16" y="412" width="510" height="18" fill="#101923"/>
+<rect x="526" y="412" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="412" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="412" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="426" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="426" fill="#e5edf3" font-weight="400" textLength="272" lengthAdjust="spacingAndGlyphs"> Total CPU Utility              </text>
+<text x="296.5" y="426" fill="#7ddbb0" font-weight="700" textLength="51" lengthAdjust="spacingAndGlyphs">59.9 %</text>
+<text x="347.5" y="426" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="364.5" y="426" fill="#7ddbb0" font-weight="700" textLength="93.5" lengthAdjust="spacingAndGlyphs">CPU Package</text>
+<text x="517.5" y="426" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="426" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="551.5" y="426" fill="#f0c75e" font-weight="400" textLength="450.5" lengthAdjust="spacingAndGlyphs">PENDING CPU package ≥ 59.0 / reset ≤ 54.0 °C  60.7 °C</text>
+<text x="1019" y="426" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="430" width="510" height="18" fill="#101923"/>
+<rect x="526" y="430" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="430" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="430" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="444" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="444" fill="#9ddca5" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="41.5" y="444" fill="#74d8ae" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="50" y="444" fill="#53cda5" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="58.5" y="444" fill="#43c7a1" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="67" y="444" fill="#33b597" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="75.5" y="444" fill="#2ea790" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="84" y="444" fill="#2da48e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="92.5" y="444" fill="#2da58f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="101" y="444" fill="#32b295" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="109.5" y="444" fill="#3cc59f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="118" y="444" fill="#4bcaa3" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="126.5" y="444" fill="#6cd5ac" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="135" y="444" fill="#91deae" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="143.5" y="444" fill="#aad899" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="152" y="444" fill="#d4ce74" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="160.5" y="444" fill="#e1cb69" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="169" y="444" fill="#f1c75b" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">██</text>
+<text x="186" y="444" fill="#dfcb6b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="194.5" y="444" fill="#d0cf78" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="203" y="444" fill="#a3da9f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="211.5" y="444" fill="#79daaf" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="220" y="444" fill="#68d4ab" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="228.5" y="444" fill="#48c9a2" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="237" y="444" fill="#39c39d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="245.5" y="444" fill="#31af94" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="254" y="444" fill="#2da48e" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">▄▄</text>
+<text x="271" y="444" fill="#31ae93" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="279.5" y="444" fill="#34b798" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="288" y="444" fill="#47c9a2" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="296.5" y="444" fill="#57cea6" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="305" y="444" fill="#78daaf" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="313.5" y="444" fill="#a3da9f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="322" y="444" fill="#b9d58b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="330.5" y="444" fill="#dfcb6b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="339" y="444" fill="#f1c75b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="347.5" y="444" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="364.5" y="444" fill="#7ddbb0" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">Y 61.0°C</text>
+<text x="517.5" y="444" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="444" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="444" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="448" width="510" height="18" fill="#101923"/>
+<rect x="526" y="448" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="448" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="448" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="462" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="462" fill="#e5edf3" font-weight="400" textLength="263.5" lengthAdjust="spacingAndGlyphs"> › CPU Package                 </text>
+<text x="288" y="462" fill="#7ddbb0" font-weight="700" textLength="59.5" lengthAdjust="spacingAndGlyphs">60.7 °C</text>
+<text x="347.5" y="462" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="364.5" y="462" fill="#a9b8c5" font-weight="400" textLength="85" lengthAdjust="spacingAndGlyphs">Max 61.0°C</text>
+<text x="517.5" y="462" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="462" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="462" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="466" width="510" height="18" fill="#101923"/>
+<rect x="526" y="466" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="466" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="466" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="480" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="480" fill="#c5d282" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="41.5" y="480" fill="#dfcb6b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="50" y="480" fill="#e8c963" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="58.5" y="480" fill="#f1c75b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="67" y="480" fill="#efc85d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="75.5" y="480" fill="#e4ca67" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="84" y="480" fill="#d9cd70" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="92.5" y="480" fill="#b7d58d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="101" y="480" fill="#a3da9f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="109.5" y="480" fill="#7cdbb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="118" y="480" fill="#5bcfa7" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="126.5" y="480" fill="#49caa2" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="135" y="480" fill="#32b295" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="143.5" y="480" fill="#259185" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="152" y="480" fill="#1f817d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="160.5" y="480" fill="#16636b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="169" y="480" fill="#15575f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="177.5" y="480" fill="#14414a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="186" y="480" fill="#12303b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="194.5" y="480" fill="#122935" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="203" y="480" fill="#11212d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="211.5" y="480" fill="#11202c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="220" y="480" fill="#112531" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="228.5" y="480" fill="#122b36" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="237" y="480" fill="#133843" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="245.5" y="480" fill="#154c55" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="254" y="480" fill="#155860" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="262.5" y="480" fill="#1a7376" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="271" y="480" fill="#269285" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="279.5" y="480" fill="#2ca28d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="288" y="480" fill="#39c39d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="296.5" y="480" fill="#4bcaa3" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="305" y="480" fill="#6fd6ac" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="313.5" y="480" fill="#8fdfb0" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="322" y="480" fill="#a5da9d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="330.5" y="480" fill="#cbd07c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="339" y="480" fill="#e4ca67" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="347.5" y="480" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="364.5" y="480" fill="#a9b8c5" font-weight="400" textLength="76.5" lengthAdjust="spacingAndGlyphs">1m 54.3°C</text>
+<text x="517.5" y="480" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="480" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="480" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="484" width="510" height="18" fill="#101923"/>
+<rect x="526" y="484" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="484" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="484" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="498" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="498" fill="#e5edf3" font-weight="400" textLength="280.5" lengthAdjust="spacingAndGlyphs"> GPU Core Load                   </text>
+<text x="305" y="498" fill="#7ddbb0" font-weight="700" textLength="42.5" lengthAdjust="spacingAndGlyphs">9.8 %</text>
+<text x="347.5" y="498" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="364.5" y="498" fill="#a9b8c5" font-weight="400" textLength="76.5" lengthAdjust="spacingAndGlyphs">5m 54.1°C</text>
+<text x="517.5" y="498" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="498" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="498" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="502" width="510" height="18" fill="#101923"/>
+<rect x="526" y="502" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="502" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="502" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="516" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="516" fill="#44c8a1" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="41.5" y="516" fill="#2fa991" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="50" y="516" fill="#218680" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="58.5" y="516" fill="#1c7778" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="67" y="516" fill="#165d65" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="75.5" y="516" fill="#154c55" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="84" y="516" fill="#144750" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="92.5" y="516" fill="#14424b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="101" y="516" fill="#144750" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="109.5" y="516" fill="#15555d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="118" y="516" fill="#165f67" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="126.5" y="516" fill="#1c7879" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="135" y="516" fill="#299989" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="143.5" y="516" fill="#30ac92" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="152" y="516" fill="#47c9a2" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="160.5" y="516" fill="#5bcfa7" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="169" y="516" fill="#81ddb1" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="177.5" y="516" fill="#b1d793" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="186" y="516" fill="#c7d180" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="194.5" y="516" fill="#e6ca65" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="203" y="516" fill="#f1c75b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="211.5" y="516" fill="#efc85d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="220" y="516" fill="#eac961" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="228.5" y="516" fill="#d0cf78" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="237" y="516" fill="#bcd48a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="245.5" y="516" fill="#8adfb4" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="254" y="516" fill="#65d3aa" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="262.5" y="516" fill="#51cca5" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="271" y="516" fill="#33b496" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="279.5" y="516" fill="#259185" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="288" y="516" fill="#1f817d" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="296.5" y="516" fill="#16646c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="305" y="516" fill="#165a62" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="313.5" y="516" fill="#144a53" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="322" y="516" fill="#14434c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="330.5" y="516" fill="#14454e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="339" y="516" fill="#154f58" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="347.5" y="516" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="517.5" y="516" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="516" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="516" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="520" width="510" height="18" fill="#101923"/>
+<rect x="526" y="520" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="520" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="520" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="534" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="534" fill="#e5edf3" font-weight="400" textLength="263.5" lengthAdjust="spacingAndGlyphs"> GPU Temperature               </text>
+<text x="288" y="534" fill="#7ddbb0" font-weight="700" textLength="59.5" lengthAdjust="spacingAndGlyphs">41.6 °C</text>
+<text x="347.5" y="534" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="517.5" y="534" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="534" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="534" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="538" width="510" height="18" fill="#101923"/>
+<rect x="526" y="538" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="538" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="538" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="552" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="552" fill="#133641" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="41.5" y="552" fill="#122733" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="50" y="552" fill="#11202c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="58.5" y="552" fill="#11222e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="67" y="552" fill="#122c37" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="75.5" y="552" fill="#13343f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="84" y="552" fill="#144952" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="92.5" y="552" fill="#15565e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="101" y="552" fill="#1a7376" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="109.5" y="552" fill="#289788" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="118" y="552" fill="#2fa991" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="126.5" y="552" fill="#45c8a1" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="135" y="552" fill="#6cd5ac" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="143.5" y="552" fill="#7fdcb1" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="152" y="552" fill="#acd897" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="160.5" y="552" fill="#c0d386" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="169" y="552" fill="#e1cb69" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="177.5" y="552" fill="#f1c75b" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">██</text>
+<text x="194.5" y="552" fill="#edc85f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="203" y="552" fill="#d9cd70" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="211.5" y="552" fill="#b5d68f" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="220" y="552" fill="#9fdba3" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▇</text>
+<text x="228.5" y="552" fill="#75d9ae" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="237" y="552" fill="#63d2a9" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▆</text>
+<text x="245.5" y="552" fill="#39c49e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▅</text>
+<text x="254" y="552" fill="#2b9f8c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="262.5" y="552" fill="#248d83" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="271" y="552" fill="#176b72" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▃</text>
+<text x="279.5" y="552" fill="#154e57" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="288" y="552" fill="#14434c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="296.5" y="552" fill="#12303b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="305" y="552" fill="#122834" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="313.5" y="552" fill="#11212d" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">▁▁</text>
+<text x="330.5" y="552" fill="#122b36" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▁</text>
+<text x="339" y="552" fill="#133a45" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">▂</text>
+<text x="347.5" y="552" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="517.5" y="552" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="552" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="552" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="556" width="510" height="18" fill="#101923"/>
+<rect x="526" y="556" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="556" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="556" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="570" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="24.5" y="570" fill="#e5edf3" font-weight="400" textLength="272" lengthAdjust="spacingAndGlyphs"> Physical Memory Load           </text>
+<text x="296.5" y="570" fill="#7ddbb0" font-weight="700" textLength="51" lengthAdjust="spacingAndGlyphs">58.9 %</text>
+<text x="347.5" y="570" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="517.5" y="570" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="570" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="570" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="574" width="510" height="18" fill="#101923"/>
+<rect x="526" y="574" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="574" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="574" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="588" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="33" y="588" fill="#d6ce72" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="41.5" y="588" fill="#d4ce74" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="50" y="588" fill="#d2cf76" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="58.5" y="588" fill="#d0cf78" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">██</text>
+<text x="75.5" y="588" fill="#cdd07a" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="84" y="588" fill="#cbd07c" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs">███████</text>
+<text x="143.5" y="588" fill="#cdd07a" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">██</text>
+<text x="160.5" y="588" fill="#d0cf78" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="169" y="588" fill="#d2cf76" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="177.5" y="588" fill="#d4ce74" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="186" y="588" fill="#d6ce72" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="194.5" y="588" fill="#d9cd70" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="203" y="588" fill="#dbcc6e" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="211.5" y="588" fill="#ddcc6c" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="220" y="588" fill="#dfcb6b" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="228.5" y="588" fill="#e1cb69" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="237" y="588" fill="#e4ca67" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="245.5" y="588" fill="#e6ca65" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="254" y="588" fill="#e8c963" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="262.5" y="588" fill="#eac961" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="271" y="588" fill="#edc85f" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">██</text>
+<text x="288" y="588" fill="#efc85d" font-weight="400" textLength="17" lengthAdjust="spacingAndGlyphs">██</text>
+<text x="305" y="588" fill="#f1c75b" font-weight="400" textLength="42.5" lengthAdjust="spacingAndGlyphs">█████</text>
+<text x="347.5" y="588" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="517.5" y="588" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="588" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="588" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="592" width="510" height="18" fill="#101923"/>
+<rect x="526" y="592" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="592" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="592" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="606" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="347.5" y="606" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="517.5" y="606" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="534.5" y="606" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="1019" y="606" fill="#304250" font-weight="400" textLength="8.5" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="16" y="610" width="510" height="18" fill="#101923"/>
+<rect x="526" y="610" width="8.5" height="18" fill="#0b1016"/>
+<rect x="534.5" y="610" width="493" height="18" fill="#101923"/>
+<rect x="1027.5" y="610" width="8.5" height="18" fill="#0b1016"/>
+<text x="16" y="624" fill="#304250" font-weight="400" textLength="510" lengthAdjust="spacingAndGlyphs">└──────────────────────────────────────────────────────────┘</text>
+<text x="534.5" y="624" fill="#304250" font-weight="400" textLength="493" lengthAdjust="spacingAndGlyphs">└────────────────────────────────────────────────────────┘</text>
+<rect x="16" y="628" width="1020" height="18" fill="#182430"/>
+<text x="16" y="642" fill="#a9b8c5" font-weight="400" textLength="1020" lengthAdjust="spacingAndGlyphs"> Synthetic demo values · never presented as hardware readings                                                           </text>
+<rect x="16" y="646" width="1020" height="18" fill="#0b1016"/>
+<text x="16" y="660" fill="#a9b8c5" font-weight="400" textLength="1020" lengthAdjust="spacingAndGlyphs"> Tab focus   M maximize   H hide   R restore   [ ] / - = resize   Ctrl+P commands   Q quit   F2 header   F3 settings    </text>
+</g>
+</svg>
