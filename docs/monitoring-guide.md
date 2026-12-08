@@ -90,6 +90,8 @@ Keyboard selection follows off-screen cards. Moving a card preserves the relativ
 
 Bracketed clipboard paste inserts text into the active search or editable field without interpreting its embedded characters as dashboard shortcuts. Outside an editable field it is ignored. An oversized paste is rejected as a whole. Theme and palette lists support `Home`, `End` and wheel navigation; the Recent group manager also supports `PageUp` and `PageDown`, including in compact terminals.
 
+On Theme (`5`), `E` opens the palette composer. Edits preview immediately; `Enter` commits the preview and `Escape` discards it while Theme is active. Navigating to another view or changing colour/ASCII settings with F3 preserves the in-memory draft. **Commit palette preview** and **Cancel palette preview** remain explicit command-palette actions from other views.
+
 Help and Source pages wrap to the terminal width and scroll with arrows, `PageUp` / `PageDown`, `Home` / `End` or the wheel, including in a 40×10 terminal.
 
 ### Read history in samples or elapsed time
@@ -110,6 +112,8 @@ The default **Samples** chart shows observations in sequence. `Z` switches betwe
 | Colour | Auto, truecolour, 256 colours, 16 colours, monochrome |
 | Character set | Unicode or ASCII |
 | Mouse | Enabled or disabled |
+
+During replay, the polling interval and stale threshold are fixed to the recording's original values. Display and history settings remain adjustable, and the playback controls change the speed without rewriting those source timings.
 | Chart axis | Samples or Time |
 | Time span | 10 seconds–24 hours |
 
@@ -194,11 +198,15 @@ The recording's polling interval and stale threshold are authoritative during re
 
 Press `F4` in any view to pause or resume replay. Pausing freezes the recorded cursor, chart time and source ages while you inspect the workspace. On Source (`6`), the `[-]` and `[+]` buttons change playback speed, and **Restart** returns to the beginning with a fresh recorded-data store while keeping the current layout and assignments. The command palette exposes the same actions. The display identifies **PAUSED** and **ENDED** even with the header hidden; a completed replay needs Restart to play again. Watches remain disabled throughout replay.
 
+Source also shows the original provider, capture time in UTC, recorder version, recorded timing, original filter and requested keys, and any saved byte budget. Large key selections have a counted, bounded preview. File validation distinguishes pending, complete, incomplete and invalid recordings; the stop reason identifies sample, duration, size or interrupted capture. This keeps the recording's origin and completion status visible while you browse historical values.
+
 The summary includes one statistics row per stable key, unit and reading kind. Each row reports observed minimum and maximum, fresh sample count, missing sample count, sample mean, time-weighted mean, covered seconds and coverage fraction. It also retains the first/last observation times and last observed value. Unit or kind changes produce separate rows, so unlike units are not averaged together.
 
 The **sample mean** weights each fresh observation equally. The **time-weighted mean** holds each fresh valid value until the next observation, source interruption or stale deadline, and averages only covered intervals. For example, 10 held for one second followed by 30 held for three seconds gives a time-weighted mean of 25 and a sample mean of 20. Missing values, outages and recovery without a fresh observation do not extend coverage. Observed extrema are calculated from this recording, independently of HWiNFO's supplied minimum/maximum fields.
 
-Coverage is measured against the complete recording duration. A reading which appears partway through the recording can therefore have partial coverage even if its subsequent source updates are healthy. A zero-duration session has observations but no invented time mean or coverage fraction. `--filter` and repeated `--sensor` select statistical rows; the report's top-level source and observation totals continue to describe the complete session.
+Coverage is measured against the complete recording duration. A reading which appears partway through the recording can therefore have partial coverage even if its subsequent source updates are healthy. A zero-duration session has observations but no invented time mean or coverage fraction.
+
+`--filter` and repeated `--sensor` select each fresh observation using the metadata recorded at that time. If a reading is renamed so it no longer matches the query, its excluded interval has no held-value coverage; earlier matching statistics remain available. JSON summaries distinguish the original `capture_selection` from this review's `analysis_selection`, and report `selected_readings` (distinct keys) and `selected_series` (key/unit/kind combinations). The top-level source state, observation counts and `distinct_readings` continue to describe the complete session.
 
 CSV is long-form: each row is one reading at one observation. Its columns identify elapsed seconds, the UTC observation time, provider, source state, freshness, stable key, sensor, label, unit, kind, current value, minimum, maximum, average and error. Outages have their own rows. Unicode labels are retained in UTF-8 with a byte-order mark for spreadsheet compatibility; text which could be treated as a spreadsheet formula is escaped. Unavailable numeric values stay blank.
 

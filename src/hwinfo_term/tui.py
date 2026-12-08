@@ -88,8 +88,8 @@ COMMANDS = [
     CommandSpec("ui.settings", "Monitoring and display settings", "Interface", ("f3",), "Change polling, stale timeout, history window, colour mode, ASCII, and mouse input."),
     CommandSpec("source.retry", "Retry source connection now", "Source", ("ctrl+r",), "Wake the reader's retry delay without discarding retained readings or changing source quality."),
     CommandSpec("replay.toggle_pause", "Pause or resume session replay", "Replay", ("f4",), "Freeze recorded time for inspection, or continue playback."),
-    CommandSpec("replay.slower", "Slow down session replay", "Replay", (), "Reduce playback speed without changing the recorded observation times."),
-    CommandSpec("replay.faster", "Speed up session replay", "Replay", (), "Increase playback speed without changing the recorded observation times."),
+    CommandSpec("replay.slower", "Slow down session replay", "Replay", ("-",), "On Source, reduce playback speed without changing the recorded observation times."),
+    CommandSpec("replay.faster", "Speed up session replay", "Replay", ("+", "="), "On Source, increase playback speed without changing the recorded observation times."),
     CommandSpec("replay.restart", "Restart session replay", "Replay", (), "Play the recording from the beginning at the current speed, retaining the dashboard layout."),
     CommandSpec("app.quit", "Quit HWiNFOterm", "Application", ("q", "ctrl+c"), "Close the TUI and restore the terminal."),
     CommandSpec("tile.focus_next", "Focus next tile", "Tiles", ("tab",), "Move focus through visible tiles."),
@@ -237,6 +237,7 @@ class TUIApp:
         self.tile_scroll = {tile: 0 for tile in TILES}
         self.tile_scroll["cards"] = 0
         self._selection_scroll_pending: set[str] = set()
+        self._collection_layouts: dict[str, tuple[int, tuple[int, ...], int]] = {}
         self.tile_order = [tile for tile in config.get("tile_order", TILES) if tile in TILES]
         for tile in TILES:
             if tile not in self.tile_order:
@@ -1807,6 +1808,8 @@ class TUIApp:
     def _dispatch_by_key(self, key: str) -> None:
         for command in COMMANDS:
             if key in command.keys:
+                if command.id in {"replay.slower", "replay.faster"} and (self.view != "source" or self.store.source_mode != "replay"):
+                    continue
                 if command.id == "alerts.toggle_events" and self.view != "alerts":
                     continue
                 if command.id.startswith("cards.") and self.view != "cards":
@@ -2555,7 +2558,12 @@ class TUIApp:
         elif self.view == "theme":
             hints = "← → select   ↑ ↓ hue   A/X add/remove   H hex   Enter commit   Esc cancel   Ctrl+P commands" if self.theme_editing else "T next theme   E palette composer   Ctrl+P commands   Q quit"
         elif self.view == "source":
-            hints = "↑↓ / PgUp/PgDn scroll   Home/End   Ctrl+R retry   F3 settings   Ctrl+P commands   Q quit"
+            if self.store.source_mode == "replay":
+                action = "Restart button" if self._replay_phase() == "Ended" else "F4 resume" if self._replay_phase() == "Paused" else "F4 pause"
+                hints = f"{action}  -/+ speed  ↑↓ scroll"
+            else:
+                hints = "Ctrl+R retry  ↑↓ scroll"
+            hints += "   PgUp/PgDn   Home/End   Ctrl+P commands   Q quit"
         else:
             hints = "1–8 navigate   ? help   Ctrl+P commands   Q quit"
         hints += "   F2 header   F3 settings"
@@ -2775,7 +2783,7 @@ class TUIApp:
             return self._format_value(record.value, record.reading.unit)
         # This remains visible when the source/status header is hidden or when
         # monochrome rendering cannot distinguish a warning colour.
-        return {"stale": "STALE", "unavailable": "OFFLINE"}.get(quality, "—")
+        return {"stale": "STALE", "unavailable": "OFFLINE", "missing": "MISSING"}.get(quality, "—")
 
     def _value_role(self, record: SensorRecord, now: float | None = None) -> str:
         quality = self.store.quality(record, now)
@@ -3308,8 +3316,16 @@ class TUIApp:
         stats_rows = (4 if self.config.get("history_show_averages") else 2) if self._metric_history_stats_width(key, width) else 0
         return max(6, max(self._history_chart_rows(key), stats_rows) + 4)
 
+    def _collection_viewport(self, target: str, columns: int, widths: list[int], height: int) -> None:
+        layout = (columns, tuple(widths), height)
+        previous = self._collection_layouts.get(target)
+        if previous is not None and previous != layout:
+            self._selection_scroll_pending.add(target)
+        self._collection_layouts[target] = layout
+
     def _grid_offset(self, target: str, keys: list[str], columns: int, widths: list[int], height: int, selected: int | None) -> int:
         """Reveal keyboard selections in variable-height column stacks."""
+        self._collection_viewport(target, columns, widths, height)
         rows = math.ceil(len(keys) / columns)
         offset = min(max(0, rows - 1), max(0, self.tile_scroll.get(target, 0)))
         if target in self._selection_scroll_pending:
@@ -3327,6 +3343,44 @@ class TUIApp:
                     offset += 1
         self.tile_scroll[target] = offset
         return offset
+
+    def _draw_compact_collection(self, canvas: Canvas, x: int, y: int, width: int, height: int,
+                                 records: dict[str, SensorRecord], keys: list[str], selected: int | None,
+                                 target: str) -> None:
+        """Keep assigned readings usable when full chart cards cannot fit."""
+        self._collection_viewport(target, 0, [width], height)
+        item_height = min(2, max(1, height))
+        capacity = max(1, height // item_height)
+        offset = self._list_offset(target, len(keys), capacity, selected)
+        for row, key in enumerate(keys[offset:offset + capacity]):
+            index, row_y = offset + row, y + row * item_height
+            record = self._card_record(records, key)
+            active = index == selected
+            background = "state.selected" if active else "surface.tile"
+            canvas.fill(x, row_y, width, " ", "text.primary", background)
+            value = self._current_value(record)
+            value_width = min(max(8, width // 2), sum(cell_width(char) for char in value))
+            canvas.put(x, row_y, (">" if self.ascii_only else "›") if active else " ", "accent.primary", background, active)
+            canvas.put(x + 2, row_y, record.reading.label, "text.primary", background, active, max_width=max(1, width - value_width - 3))
+            canvas.put(x + width - value_width, row_y, value, self._value_role(record), background, True, max_width=value_width)
+            action = "cards_card" if target == "cards" else "recent_metric_select"
+            self._register(x, row_y, width, item_height, action, index if target == "cards" else key)
+            if item_height > 1:
+                canvas.fill(x, row_y + 1, width, " ", "text.secondary", background)
+                prefix = f"{index + 1}/{len(keys)} {self._history_axis_label()}"
+                if self.store.source_mode == "replay":
+                    prefix = "REPLAY " + prefix
+                prefix_width = min(len(prefix), max(1, width - 9))
+                canvas.put(x, row_y + 1, prefix, "text.disabled", background, max_width=prefix_width)
+                plot_x, plot_width = x + prefix_width + 1, width - prefix_width - 1
+                samples = self._history_values(key)
+                if self._history_columns(samples, plot_width):
+                    self._draw_sparkline(canvas, plot_x, row_y + 1, plot_width, samples, background=background,
+                                         style=self._history_chart_style(key), unit=record.reading.unit)
+                else:
+                    canvas.put(plot_x, row_y + 1, "No history", "text.disabled", background, max_width=plot_width)
+        if height % item_height:
+            canvas.put(x, y + height - 1, "↑↓ select · wheel scrolls", "text.disabled", "surface.base", max_width=width)
 
     def _draw_history_graph(self, canvas: Canvas, x: int, y: int, width: int, height: int, records: dict[str, SensorRecord], mini: bool = False) -> None:
         if mini:
@@ -3625,14 +3679,17 @@ class TUIApp:
         split_hint = "| divider" if self.ascii_only else "↔ divider"
         averages_status = f"Avg {'on' if self.config.get('history_show_averages') else 'off'} [A] · drag {split_hint}"
         averages_x = max(2, width - len(averages_status) - 2)
-        canvas.put(2, 5, chart_controls, "text.secondary", "surface.base", max_width=max(1, averages_x - 3))
-        canvas.put(averages_x, 5, averages_status, "accent.secondary", "surface.base", max_width=width - averages_x - 2)
+        if height < 14:
+            canvas.put(2, 5, "↑↓ select · Enter history · Z axis", "text.secondary", "surface.base", max_width=width - 4)
+        else:
+            canvas.put(2, 5, chart_controls, "text.secondary", "surface.base", max_width=max(1, averages_x - 3))
+            canvas.put(averages_x, 5, averages_status, "accent.secondary", "surface.base", max_width=width - averages_x - 2)
         previous_x = 2
         previous, following = "[<]", "[>]"
         canvas.put(previous_x, 4, previous, "accent.secondary", "surface.raised", True)
         self._register(previous_x, 4, len(previous), 1, "history_group_cycle", -1)
         name_x = previous_x + len(previous) + 1
-        manage = "[ Manage groups · G ]"
+        manage = "[G groups]" if width < 70 else "[ Manage groups · G ]"
         manage_x = max(name_x + 12, width - len(manage) - 2)
         name_text = f"Group: {group_name}  ·  {len(group_keys)} metric(s)"
         canvas.put(name_x, 4, name_text, "text.primary", "surface.raised", True, max_width=max(1, manage_x - name_x - len(following) - 2))
@@ -3657,7 +3714,8 @@ class TUIApp:
         grid_bottom = height - 2
         grid_height = max(1, grid_bottom - grid_top)
         if grid_height < 6:
-            canvas.put(2, grid_top, "Resize the terminal to show Recent History cards.", "status.warning", "surface.base", max_width=width - 4)
+            selected_index = group_keys.index(self.selected_sensor) if self.selected_sensor in group_keys else None
+            self._draw_compact_collection(canvas, 2, grid_top, width - 4, grid_height, records, group_keys, selected_index, "recent")
             return
         total_rows = math.ceil(len(item_records) / columns)
         column_widths = self._recent_column_widths(width, columns)
@@ -3757,7 +3815,7 @@ class TUIApp:
         grid_bottom = height - 2
         grid_height = max(1, grid_bottom - grid_top)
         if grid_height < 6:
-            canvas.put(2, grid_top, "Resize the terminal to show Cards.", "status.warning", "surface.base", max_width=width - 4)
+            self._draw_compact_collection(canvas, 2, grid_top, width - 4, grid_height, records, keys, self.cards_selected_index, "cards")
             return
         total_rows = math.ceil(len(item_cards) / columns)
         column_widths = self._cards_column_widths(width, columns)
@@ -4007,6 +4065,53 @@ class TUIApp:
             canvas.put(2, buttons_y, edit, "accent.secondary", "surface.base", True)
             self._register(2, buttons_y, len(edit), 1, "command", "theme.editor")
 
+    def _replay_provenance_details(self) -> list[tuple[str, str]]:
+        info = self.reader.info
+        header = info.header
+        details: list[tuple[str, str]] = []
+        if header is not None:
+            provider = "Synthetic demo (simulated-demo)" if header.provider == "simulated-demo" else "HWiNFO shared memory (HWiNFO-SM2)"
+            details.extend([
+                ("Original provider", provider),
+                ("Captured at (UTC)", dt.datetime.fromtimestamp(header.created_at, dt.timezone.utc).isoformat(timespec="seconds")),
+                ("Recorder version", header.application_version or "not recorded"),
+                ("Recorded poll interval", f"{header.poll_interval:g} s"),
+                ("Recorded stale timeout", f"{header.stale_after:g} s"),
+            ])
+            if not header.selection_known:
+                details.append(("Capture selection", "Unknown (older recording)"))
+            elif not header.selection_query and not header.selection_keys:
+                details.append(("Capture selection", "All readings requested"))
+            else:
+                details.append(("Capture filter", header.selection_query or "None"))
+                if header.selection_keys:
+                    # Metadata can contain 10,000 explicit keys. Keep this
+                    # diagnostic preview bounded while reporting the full count.
+                    shown = header.selection_keys[:8]
+                    keys = ", ".join(shown)
+                    if len(shown) < len(header.selection_keys):
+                        keys += f" · {len(header.selection_keys) - len(shown):,} more in recording"
+                    details.append((f"Requested keys ({len(header.selection_keys):,})", keys))
+                    if header.selection_query:
+                        details.append(("Selection rule", "Filter and explicit keys both apply"))
+                else:
+                    details.append(("Requested keys", "No key restriction"))
+            details.append(("Requested byte budget", f"{header.max_bytes:,} bytes" if header.max_bytes is not None else "Not recorded"))
+        else:
+            details.append(("Recording header", "Unavailable" if info.complete is False else "Loading"))
+        if info.complete is None:
+            details.append(("File validation", "Pending until the full recording is read"))
+        else:
+            validation = "Complete recording" if info.complete else "Invalid recording" if info.end_reason == "invalid" else "Incomplete recording"
+            details.append(("File validation", validation))
+            reasons = {
+                "samples": "Requested sample count reached", "duration": "Requested duration reached",
+                "size": "Requested byte budget reached", "interrupted": "Capture interrupted",
+                "complete": "Capture completed", "incomplete": "End marker missing", "invalid": "File validation failed",
+            }
+            details.append(("Recording ended", reasons.get(info.end_reason, info.end_reason or "Not recorded")))
+        return details
+
     def _draw_source_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord], status: SourceStatus) -> None:
         replay = self.store.source_mode == "replay"
         title = "REPLAY · RECORDED SESSION" if replay else "SIMULATED DEMO SOURCE" if self.demo else "HWiNFO SHARED MEMORY SOURCE"
@@ -4048,6 +4153,7 @@ class TUIApp:
                 ("Samples", str(status.sample_count)),
                 ("Threshold watches", "Disabled during replay"),
             ]
+            details.extend(self._replay_provenance_details())
         elif self.demo:
             details[0] = ("Provider", "Explicit synthetic demo · no hardware reads")
             details = [item for item in details if item[0] not in {"Mapping", "Mutex"}]
@@ -4059,7 +4165,7 @@ class TUIApp:
         ])
         lines = [f"{label}: {value}" for label, value in details]
         if replay:
-            lines.extend(["", "F4 pauses recorded time for inspection. [-]/[+] change speed. Restart replays from the beginning and keeps the workspace layout.",
+            lines.extend(["", "F4 pauses recorded time for inspection. On Source, -/+ keys or [-]/[+] buttons change speed. Restart replays from the beginning and keeps the workspace layout.",
                           "REPLAY reads only the chosen recording. Recorded values remain historical, including after playback ends."])
         elif not self.demo:
             lines.extend(["", "HWiNFO remains the sensor provider. HWiNFOterm only opens the published mapping and mutex; it never changes HWiNFO settings.", "", "If unavailable: open the Sensors window, check Shared Memory Support, then wait for the next poll or press Ctrl+R."])
@@ -4082,7 +4188,7 @@ class TUIApp:
             "Cards: N add; Enter assign; Delete remove; Ctrl+Up/Down move; Home/End first/last. Mouse: click assign, drag reorder, double-right-click remove.",
             "F2 or the fixed HIDE/SHOW button hides/restores the title, tabs, source status, and footer.",
             "F3 settings: adjust polling, stale timeout, history window, colours, ASCII, and mouse input. Ctrl+R retries the source immediately.",
-            "Replay: F4 pauses/resumes recorded time; Source has slower/faster and Restart controls. Pausing freezes chart time and source ages. Watches stay disabled.",
+            "Replay: F4 pauses/resumes recorded time; Source has -/+ speed keys/buttons, Restart, and original recording details. F3 keeps recorded polling and freshness fixed. Watches stay disabled.",
             "Recent chart: ,/. set 1–8 rows; ; cycles Block/Stem/Point; A toggles 1m/5m averages.",
             "History charts: Z toggles sample columns and elapsed-time bins; { / } zooms the time window. ! marks a source gap. Time bins retain min/max spikes without interpolating missing observations.",
             "Recent cards: drag the chart/readout divider to resize plot width; the bottom-right corner changes chart height. Column gutters resize all cards in that column.",
@@ -4238,7 +4344,11 @@ class TUIApp:
             value = self.settings_draft[key]
             value_text = ("On" if value else "Off") if isinstance(value, bool) else str(value)
             if recorded:
-                value_text = "Recorded" if key == "poll_interval" else f"{self.store.stale_after:g} s"
+                info = self.reader.info
+                if info.header is None:
+                    value_text = "Unknown" if info.complete is False else "Loading"
+                else:
+                    value_text = f"{getattr(info.header, key):g} s"
             value_width = min(14, max(7, box_width // 3))
             value_x = x + box_width - value_width - 10
             canvas.fill(x + 1, row_y, box_width - 2, " ", "text.primary", background)

@@ -1,0 +1,25 @@
+{
+  "writer_commit": "f45f2d7b83c8ec39d67be97d6c403e47a17065df",
+  "reader_commit": "9d7f9c526ccaa884c839267ad1d2f2a519a0a22c",
+  "reader_tree": "3ea7f0b78ea414ce8501997d3980aa3d6fa770a4",
+  "result": "pass",
+  "writer_result": "13 7581 3.0006689080000797",
+  "legacy_reader": {
+    "complete": true,
+    "snapshots": 13,
+    "elapsed": 3.0006689080000797,
+    "legacy_reason": "complete",
+    "statistics": 2
+  },
+  "note": "Earlier reader ignores optional size/selection extensions and recognizes a complete version-1 recording.",
+  "writer_public_source": "8c7548eeef9955398b06d2dcf17c64e3167e5ba6",
+  "writer_tree": "41cbb848e348cd8406be3eafe1b91f52d63c4044",
+  "requested_budget_bytes": 8192,
+  "capture_selection": {
+    "query": "kind:temperature",
+    "keys": []
+  },
+  "poll_interval_seconds": 0.25,
+  "synthetic": true,
+  "input_recording_retained": false
+}

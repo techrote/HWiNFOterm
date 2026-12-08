@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1052" height="680" viewBox="0 0 1052 680" role="img" aria-labelledby="title description">
 <title id="title">HWiNFOterm dashboard — simulated demo data</title>
 <desc id="description">A reproducible rendering of the application cell grid, using synthetic readings. This is not live hardware telemetry.</desc>
-<metadata>{"columns": 120, "rows": 36, "simulated": true, "source_sha256": "5ee6a0c3d7d8f5082b1f2ed55ab89f6065f95ce6648b2e127ac6764433ec99b9", "version": "0.2.0"}</metadata>
+<metadata>{"columns": 120, "rows": 36, "simulated": true, "source_sha256": "5fa6649d2501adac9e9f030ee567f7715d4316e9f7f8ef5a7fec2ee4fc6afc2a", "version": "0.2.0"}</metadata>
 <rect width="100%" height="100%" rx="8" fill="#0b1016"/>
 <g font-family="Cascadia Mono,DejaVu Sans Mono,monospace" font-size="14" xml:space="preserve">
 <rect x="16" y="16" width="8.5" height="18" fill="#0b1016"/>

@@ -103,6 +103,59 @@ class ReplayUIControlTests(unittest.TestCase):
         self.assertIn("Playback speed: 0.5×", screen(canvas))
         self.assertIn(f"Recorded elapsed: {position:g} s", screen(canvas))
 
+    def test_source_speed_keys_match_pointer_controls_without_changing_layout(self):
+        self.app.reader.set_paused(True)
+        self.app.view = "source"
+        position = self.app.reader.position
+        layout = (self.app.column_ratio, self.app.row_ratio)
+        for key, speed in (("+", 2.0), ("=", 4.0), ("-", 2.0)):
+            self.app._handle_event(Event("text", text=key))
+            self.assertEqual(self.app.reader.speed, speed)
+            self.assertEqual(self.app.view, "source")
+            self.assertEqual((self.app.column_ratio, self.app.row_ratio), layout)
+            self.assertEqual(self.app.reader.position, position)
+        self.app.overlay = "filter"
+        self.app.overlay_query = ""
+        self.app._handle_event(Event("text", text="-"))
+        self.app._handle_event(Event("text", text="+"))
+        self.assertEqual(self.app.overlay_query, "-+")
+        self.assertEqual(self.app.reader.speed, 2.0)
+        self.app.overlay = None
+        self.app.view = "cards"
+        self.app._handle_event(Event("text", text="+"))
+        self.assertEqual(self.app.reader.speed, 2.0)
+
+    def test_source_footer_describes_active_replay_controls_and_one_settings_hint(self):
+        self.app.view = "source"
+        for paused, action in ((False, "F4 pause"), (True, "F4 resume")):
+            self.app.reader.set_paused(paused)
+            canvas = Canvas(40, 10)
+            self.app._draw_footer(canvas, 40, 10, *self.app.store.snapshot())
+            hint = screen(canvas).splitlines()[-1]
+            self.assertIn(action, hint)
+            self.assertIn("-/+ speed", hint)
+            self.assertIn("↑↓ scroll", hint)
+            self.assertNotIn("retry", hint)
+        self.app.reader.set_speed(100.0)
+        self.app.reader.set_paused(False)
+        self.app.reader.thread.join(2.0)
+        self.assertTrue(self.app.reader.finished)
+        canvas = Canvas(200, 10)
+        self.app._draw_footer(canvas, 200, 10, *self.app.store.snapshot())
+        hint = screen(canvas).splitlines()[-1]
+        self.assertIn("Restart button", hint)
+        self.assertNotIn("retry", hint)
+        self.assertEqual(hint.count("F3 settings"), 1)
+        for demo in (False, True):
+            app = TUIApp(self.path / "other", deepcopy(DEFAULT_CONFIG), demo=demo)
+            app.view = "source"
+            canvas = Canvas(200, 10)
+            app._draw_footer(canvas, 200, 10, *app.store.snapshot())
+            hint = screen(canvas).splitlines()[-1]
+            self.assertIn("Ctrl+R retry", hint)
+            self.assertNotIn("F4", hint)
+            self.assertEqual(hint.count("F3 settings"), 1)
+
     def test_restart_uses_fresh_store_and_preserves_selection_and_configuration(self):
         self.app.reader.set_speed(100.0)
         self.app.reader.thread.join(2.0)

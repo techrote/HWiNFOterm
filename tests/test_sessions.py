@@ -358,6 +358,22 @@ class CaptureTimingTests(unittest.TestCase):
         self.assertEqual(result.fresh_samples, 1)
         self.assertEqual(inspect_session(self.path).fresh_samples, 1)
 
+    def test_reused_provider_map_cannot_change_the_frame_between_ingest_and_write(self):
+        expected = snapshot()
+        shared = dict(expected.readings)
+        accepted_ingest = TelemetryStore.ingest
+
+        def ingest_then_reuse(store, accepted, *arguments, **options):
+            result = accepted_ingest(store, accepted, *arguments, **options)
+            shared.clear()
+            return result
+
+        with patch.object(TelemetryStore, "ingest", new=ingest_then_reuse):
+            result = capture_session(self.path, lambda: Snapshot(expected.poll_time, shared), samples=1)
+        self.assertEqual(result.fresh_samples, 1)
+        self.assertEqual(shared, {})
+        self.assertEqual(inspect_session(self.path).last_snapshot, expected)
+
     def test_abandoned_provider_poll_stays_quarantined_until_a_new_poll(self):
         readings = iter([
             SharedMemoryError("publisher interrupted", reason="abandoned_mutex", poll_time=7),

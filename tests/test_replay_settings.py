@@ -89,7 +89,7 @@ class ReplaySettingsTests(unittest.TestCase):
             canvas = Canvas(40, 10)
             self.app._draw_settings(canvas, 40, 10)
             text = screen(canvas)
-            self.assertIn("Recorded", text)
+            self.assertIn("1.25 s", text)
             self.assertIn("10 s", text)
             self.assertIn("fixed", text)
             self.assertIn("Replay keeps recorded timing", text)

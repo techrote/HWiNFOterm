@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from hwinfo_term import __version__
 from hwinfo_term.config import DEFAULT_CONFIG
 from hwinfo_term.model import TelemetryStore, demo_snapshot
+from hwinfo_term.sessions import capture_session
 from hwinfo_term.terminal import Cell, cell_width
 from hwinfo_term.tui import TUIApp
 
@@ -132,6 +133,8 @@ def render(output: Path, *, png: bool = False) -> list[Path]:
             ("sensor-catalog", "sensors", 100, 24),
             ("watch-events", "alerts", 100, 24),
             ("settings", "dashboard", 100, 28),
+            ("cards-compact", "cards", 40, 10),
+            ("recent-compact", "recent", 40, 10),
             ("theme-compact", "theme", 40, 10),
         ):
             app.view, app.overlay, app.previous_frame = view, None, None
@@ -155,6 +158,50 @@ def render(output: Path, *, png: bool = False) -> list[Path]:
             files.append(destination)
             if png:
                 _png(app.previous_frame, app.theme, output / f"{name}.png")
+
+        # Render provenance from an actual size-limited synthetic recording.
+        # Only its clock is accelerated; capture, header validation, playback
+        # and Source rendering all use their ordinary application paths.
+        clock[0] = 0.0
+        sequence = [0]
+
+        def advance(seconds):
+            clock[0] += seconds
+
+        def read_demo():
+            sequence[0] += 1
+            return demo_snapshot(sequence[0], now=ORIGIN + clock[0])
+
+        recording = Path(temporary) / "demo-temperature.jsonl"
+        with patch("hwinfo_term.sessions.time.sleep", side_effect=advance):
+            capture_session(recording, read_demo, provider="simulated-demo", interval=0.25,
+                            query="kind:temperature", max_bytes=1024**2)
+        replay = TUIApp(Path(temporary) / "replay-state", copy.deepcopy(DEFAULT_CONFIG),
+                        replay_path=recording, colour_mode="truecolor")
+        clock[0] = 0.0
+
+        class RecordedWait:
+            def wait(self, seconds):
+                advance(seconds)
+                return False
+
+        replay.reader.stop_event = RecordedWait()
+        with patch.object(replay.reader.thread, "start", replay.reader._run):
+            replay.reader.start()
+        if not replay.reader.info.complete or replay.reader.info.end_reason != "size":
+            raise RuntimeError("Synthetic source illustration needs a validated size-limited recording")
+        # Keep illustrative paths deterministic while the parsed source info
+        # continues to describe the real temporary recording above.
+        replay.replay_path = Path("captures/demo-temperature.jsonl")
+        replay.state_dir = Path(r"%LOCALAPPDATA%\HWiNFOterm\replay")
+        replay.view = "source"
+        with redirect_stdout(io.StringIO()):
+            replay._render_frame(110, 33, *replay.store.snapshot())
+        destination = output / "replay-source.svg"
+        destination.write_text(_svg(replay.previous_frame, replay.theme, "recorded source provenance", source_digest), encoding="utf-8")
+        files.append(destination)
+        if png:
+            _png(replay.previous_frame, replay.theme, output / "replay-source.png")
     return files
 
 

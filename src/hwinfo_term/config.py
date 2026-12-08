@@ -10,6 +10,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from .hwinfo import MAX_READING_KEY_LENGTH
+
 
 TILES = ["metrics", "sensors", "history", "alerts"]
 MAX_HISTORY_CHART_ROWS = 8
@@ -173,7 +175,7 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
     if isinstance(raw_stats_widths, dict):
         stats_widths = {}
         for sensor_key, value in list(raw_stats_widths.items())[:4096]:
-            if not isinstance(sensor_key, str) or not sensor_key or len(sensor_key) > 64 or isinstance(value, bool):
+            if not isinstance(sensor_key, str) or not sensor_key or len(sensor_key) > MAX_READING_KEY_LENGTH or isinstance(value, bool):
                 continue
             try:
                 width = int(value)
@@ -202,7 +204,7 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
             if not name or folded == "all" or folded in used_names:
                 continue
             used_names.add(folded)
-            clean_members = list(dict.fromkeys(key for key in members if isinstance(key, str) and len(key) <= 64))
+            clean_members = list(dict.fromkeys(key for key in members if isinstance(key, str) and len(key) <= MAX_READING_KEY_LENGTH))
             groups.append({"name": name, "metrics": clean_members[:4096]})
         cfg["history_groups"] = groups
     elif "history_groups" in raw:
@@ -239,7 +241,7 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
             cfg["theme_document"] = deepcopy(raw["theme_document"])
         except (TypeError, ValueError, OverflowError, RecursionError):
             error = error or "Invalid theme_document; the default theme is active"
-    if isinstance(raw.get("selected_sensor"), str) and len(raw["selected_sensor"]) <= 64:
+    if isinstance(raw.get("selected_sensor"), str) and len(raw["selected_sensor"]) <= MAX_READING_KEY_LENGTH:
         cfg["selected_sensor"] = raw["selected_sensor"]
     if isinstance(raw.get("filter_text"), str):
         cfg["filter_text"] = raw["filter_text"][:128]
@@ -248,16 +250,16 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
     except (TypeError, ValueError, OverflowError):
         pass
 
-    cfg["pinned"] = list(dict.fromkeys(k for k in cfg["pinned"] if isinstance(k, str) and len(k) <= 64))
+    cfg["pinned"] = list(dict.fromkeys(k for k in cfg["pinned"] if isinstance(k, str) and len(k) <= MAX_READING_KEY_LENGTH))
     for key in ("excluded_metrics", "history_keys"):
-        cfg[key] = list(dict.fromkeys(k for k in cfg[key] if isinstance(k, str) and len(k) <= 64))
+        cfg[key] = list(dict.fromkeys(k for k in cfg[key] if isinstance(k, str) and len(k) <= MAX_READING_KEY_LENGTH))
     # Cards are ordered slots: multiple cards may deliberately show one sensor.
-    cfg["cards_keys"] = [k for k in cfg["cards_keys"] if isinstance(k, str) and k and len(k) <= 64][:256]
+    cfg["cards_keys"] = [k for k in cfg["cards_keys"] if isinstance(k, str) and k and len(k) <= MAX_READING_KEY_LENGTH][:256]
     raw_chart_rows = raw.get("history_chart_rows", {})
     if isinstance(raw_chart_rows, dict):
         chart_rows = {}
         for sensor_key, value in list(raw_chart_rows.items())[:4096]:
-            if not isinstance(sensor_key, str) or not sensor_key or len(sensor_key) > 64 or isinstance(value, bool):
+            if not isinstance(sensor_key, str) or not sensor_key or len(sensor_key) > MAX_READING_KEY_LENGTH or isinstance(value, bool):
                 continue
             try:
                 chart_rows[sensor_key] = min(MAX_HISTORY_CHART_ROWS, max(1, int(value)))
@@ -273,7 +275,7 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
             for sensor_key, value in list(raw_chart_styles.items())[:4096]
             if isinstance(sensor_key, str)
             and sensor_key
-            and len(sensor_key) <= 64
+            and len(sensor_key) <= MAX_READING_KEY_LENGTH
             and value in HISTORY_CHART_STYLES
         }
     elif "history_chart_styles" in raw:
@@ -282,13 +284,16 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
     for row in cfg["watches"]:
         if not isinstance(row, dict):
             continue
+        sensor = row.get("sensor")
+        if not isinstance(sensor, str) or not sensor or len(sensor) > MAX_READING_KEY_LENGTH:
+            continue
         try:
             duration = float(row.get("duration", 0))
             if not math.isfinite(duration):
                 continue
             item = {
                 "id": str(row["id"])[:64],
-                "sensor": str(row["sensor"])[:64],
+                "sensor": sensor,
                 "label": str(row.get("label", row["sensor"]))[:128],
                 "above": float(row["above"]),
                 "below": float(row["below"]),
@@ -310,6 +315,9 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
     for event in cfg["events"]:
         if not isinstance(event, dict):
             continue
+        sensor = event.get("sensor", "")
+        if not isinstance(sensor, str) or len(sensor) > MAX_READING_KEY_LENGTH:
+            continue
         try:
             value = float(event["value"])
             if not math.isfinite(value):
@@ -317,7 +325,7 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
             item = {
                 "time": str(event.get("time", ""))[:40],
                 "watch": str(event.get("watch", ""))[:64],
-                "sensor": str(event.get("sensor", ""))[:64],
+                "sensor": sensor,
                 "label": str(event.get("label", ""))[:128],
                 "state": str(event.get("state", ""))[:16],
                 "value": value,
