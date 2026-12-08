@@ -335,8 +335,8 @@ class TUIApp:
         if self.overlay == "settings":
             return
         self.settings_draft = {
-            "poll_interval": f"{self.config.get('poll_interval', 0.75):g}",
-            "stale_after": f"{self.store.stale_after if self.store.source_mode == 'replay' else self.config.get('stale_after', 5.0):g}",
+            "poll_interval": self._numeric_draft(self.config.get("poll_interval", 0.75)),
+            "stale_after": self._numeric_draft(self.store.stale_after if self.store.source_mode == "replay" else self.config.get("stale_after", 5.0)),
             "history_seconds": str(self.config.get("history_seconds", 900)),
             "colour_mode": self.colour_preference,
             "ascii": self.ascii_only,
@@ -363,7 +363,7 @@ class TUIApp:
                     raise ValueError
             except (ValueError, TypeError, OverflowError):
                 current = float(self.config.get(key, low))
-            self.settings_draft[key] = f"{min(high, max(low, current + direction * step)):g}"
+            self.settings_draft[key] = self._numeric_draft(min(high, max(low, current + direction * step)))
         elif key == "colour_mode":
             index = COLOUR_CHOICES.index(value) if value in COLOUR_CHOICES else 0
             self.settings_draft[key] = COLOUR_CHOICES[(index + direction) % len(COLOUR_CHOICES)]
@@ -961,6 +961,8 @@ class TUIApp:
             above = min(100.0, current + max(5.0, (100.0 - current) * 0.2))
         else:
             above = current + max(1.0, abs(current) * 0.15)
+            if not math.isfinite(above):
+                above = current
         if watch is None and direction == "above":
             below = above - max(2.0, abs(above) * 0.05)
         trigger, rearm = (below, above) if direction == "below" else (above, below)
@@ -972,7 +974,7 @@ class TUIApp:
             "kind": record.reading.kind if record else watch.get("kind"),
             "direction": direction,
             "edit_index": self.watch_index if watch else None,
-            "fields": [f"{trigger:g}", f"{rearm:g}", f"{watch.get('duration', 0):g}" if watch else "0"],
+            "fields": [self._numeric_draft(trigger), self._numeric_draft(rearm), self._numeric_draft(watch.get("duration", 0)) if watch else "0"],
         }
         self.watch_form_field = 0
         self.overlay = "watch_form"
@@ -1051,6 +1053,11 @@ class TUIApp:
     @staticmethod
     def _watch_compatible(watch: dict[str, Any], record: SensorRecord) -> bool:
         return all(field not in watch or watch[field] == getattr(record.reading, field) for field in ("unit", "kind"))
+
+    def _threshold_symbol(self, below: bool) -> str:
+        if self.ascii_only:
+            return "<=" if below else ">="
+        return "≤" if below else "≥"
 
     def _remove_watch(self) -> None:
         watches = self.config.get("watches", [])
@@ -1468,8 +1475,8 @@ class TUIApp:
                 return
             fields = self.watch_form["fields"]
             current = fields[self.watch_form_field]
-            if len(current) < 24 and (value.isdigit() or (value in ".-+eE" and value not in current)):
-                fields[self.watch_form_field] = current + value
+            if all(char in "0123456789.+-eE" for char in value):
+                fields[self.watch_form_field] = (current + value)[:24]
         elif self.overlay == "theme_hex":
             if value in "0123456789abcdefABCDEF" and len(self.theme_colour_draft) < 7:
                 self.theme_colour_draft += value
@@ -1535,11 +1542,13 @@ class TUIApp:
         elif self.overlay == "watch_form" or (self.overlay == "settings" and SETTINGS_FIELDS[self.settings_index][0] in NUMERIC_SETTINGS):
             number_text = value.strip()
             try:
-                if len(number_text) > 24 or not math.isfinite(float(number_text)):
+                number = float(number_text)
+                if len(number_text) > 24 or not math.isfinite(number):
                     raise ValueError
             except (ValueError, OverflowError):
                 self._message("Paste a finite numeric value into this field")
                 return
+            number_text = self._numeric_draft(number)
             if self.overlay == "watch_form" and self.watch_form is not None:
                 self.watch_form["fields"][self.watch_form_field] = number_text
             elif self.settings_draft is not None:
@@ -2762,6 +2771,11 @@ class TUIApp:
                 break
         return selected[:4]
 
+    @staticmethod
+    def _numeric_draft(value: float) -> str:
+        """Use the shortest editable spelling that preserves the exact float."""
+        return repr(float(value)).removesuffix(".0")
+
     def _format_value(self, value: float | None, unit: str = "") -> str:
         if value is None or not math.isfinite(value):
             return "—"
@@ -3554,9 +3568,9 @@ class TUIApp:
             if self.store.source_mode == "replay":
                 state = "REPLAY"
             if watch.get("direction") == "below":
-                threshold = f"≤ {watch.get('below', '?')} / reset ≥ {watch.get('above', '?')}"
+                threshold = f"{self._threshold_symbol(True)} {watch.get('below', '?')} / reset {self._threshold_symbol(False)} {watch.get('above', '?')}"
             else:
-                threshold = f"≥ {watch.get('above', '?')} / reset ≤ {watch.get('below', '?')}"
+                threshold = f"{self._threshold_symbol(False)} {watch.get('above', '?')} / reset {self._threshold_symbol(True)} {watch.get('below', '?')}"
             text = f"{state:7} {watch.get('label', 'sensor')} {threshold} {watch.get('unit', '')}".rstrip()
             if current is not None:
                 text += f"  {self._current_value(record)}"
@@ -4311,9 +4325,9 @@ class TUIApp:
         if event.get("direction") in {"above", "below"}:
             low = event["direction"] == "below"
             if event.get("trigger") is not None:
-                details.append(f"Trigger: {'≤' if low else '≥'} {event['trigger']:g} {unit}".rstrip())
+                details.append(f"Trigger: {self._threshold_symbol(low)} {event['trigger']:g} {unit}".rstrip())
             if event.get("rearm") is not None:
-                details.append(f"Rearm: {'≥' if low else '≤'} {event['rearm']:g} {unit}".rstrip())
+                details.append(f"Rearm: {self._threshold_symbol(not low)} {event['rearm']:g} {unit}".rstrip())
         if event.get("duration") is not None:
             details.append(f"Continuous duration: {event['duration']:g} s")
         box_width = min(80, width - 4)
@@ -4350,6 +4364,9 @@ class TUIApp:
                 else:
                     value_text = f"{getattr(info.header, key):g} s"
             value_width = min(14, max(7, box_width // 3))
+            if not recorded and key in NUMERIC_SETTINGS and len(value_text) > value_width:
+                value_text = ("…" + value_text[-value_width + 1:] if selected and self.settings_editing
+                              else value_text[:value_width - 1] + "…")
             value_x = x + box_width - value_width - 10
             canvas.fill(x + 1, row_y, box_width - 2, " ", "text.primary", background)
             canvas.put(x + 2, row_y, label, "text.primary" if selected else "text.secondary", background, selected, max_width=max(1, value_x - x - 3))
@@ -4451,14 +4468,22 @@ class TUIApp:
         direction_y = y + (2 if compact else 3)
         canvas.put(x + 2, direction_y, direction, "accent.secondary", "surface.raised", True, max_width=box_width - 4)
         self._register(x + 2, direction_y, min(len(direction), box_width - 4), 1, "watch_direction")
-        labels = ["Trigger ≤" if low_direction else "Trigger ≥", "Rearm ≥" if low_direction else "Rearm ≤", "Duration (s)"]
+        short_labels = box_width < 52
+        trigger_symbol, rearm_symbol = self._threshold_symbol(low_direction), self._threshold_symbol(not low_direction)
+        if short_labels:
+            labels = [f"Trig{trigger_symbol}" if self.ascii_only else f"Trig {trigger_symbol}",
+                      f"Arm{rearm_symbol}" if self.ascii_only else f"Reset{rearm_symbol}", "For s"]
+        else:
+            labels = [f"Trigger {trigger_symbol}", f"Rearm {rearm_symbol}", "Duration (s)"]
+        value_width = min(24, box_width - 12)
+        value_x = x + box_width - value_width - 3
         for index, label in enumerate(labels):
             row_y = y + (3 + index if compact else 5 + index * 2)
             active = index == self.watch_form_field
             background = "state.selected" if active else "surface.raised"
-            canvas.put(x + 2, row_y, label, "text.primary" if active else "text.secondary", background, active, max_width=box_width - 20)
-            canvas.fill(x + box_width - 15, row_y, 12, " ", "text.primary", "surface.tile")
-            canvas.put(x + box_width - 14, row_y, form["fields"][index], "text.primary", "surface.tile", True, max_width=10)
+            canvas.put(x + 2, row_y, label, "text.primary" if active else "text.secondary", background, active, max_width=value_x - x - 3)
+            canvas.fill(value_x - 1, row_y, value_width + 2, " ", "text.primary", "surface.tile")
+            canvas.put(value_x, row_y, form["fields"][index], "text.primary", "surface.tile", True, max_width=value_width)
             self._register(x + 2, row_y, box_width - 4, 1, "watch_field", index)
         save = "[Save Enter]"
         cancel = "[Cancel Esc]"

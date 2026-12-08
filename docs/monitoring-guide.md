@@ -86,6 +86,8 @@ Cards (`8`) keeps its own ordered assignments. It initially copies Recent but ca
 
 Keyboard selection follows off-screen cards. Moving a card preserves the relative order of the other cards. A saved assignment whose reading is absent remains an editable placeholder, so a temporary hardware or provider change does not silently delete the slot.
 
+Cards and Recent remain usable at 40×10 with compact current values, explicit source/missing states and a sparkline. The Recent toolbar retains the active group name in that narrow layout.
+
 `F2` hides or reveals the title, tabs, source row and footer. Current values continue to identify stale, unavailable or missing readings when the header is hidden. `Ctrl+P` opens the searchable command palette; `?` opens help.
 
 Bracketed clipboard paste inserts text into the active search or editable field without interpreting its embedded characters as dashboard shortcuts. Outside an editable field it is ignored. An oversized paste is rejected as a whole. Theme and palette lists support `Home`, `End` and wheel navigation; the Recent group manager also supports `PageUp` and `PageDown`, including in compact terminals.
@@ -166,7 +168,7 @@ Destination files are created exclusively: an existing recording is never overwr
 
 A size-limited recording writes complete records and reserves room for a valid end marker. If the next observation or outage record cannot fit, it is omitted and the summary reports `end_reason: "size"`. The budget is an upper bound: the file can finish below it because the next complete record would need more space. The recorded timeline ends at the last included event, so an omitted observation cannot extend the final value's statistical coverage. The capture's console report distinguishes recorded duration from actual polling time when the latter is longer.
 
-Progress and the final count go to stderr. A bounded capture exits `0` when at least one snapshot was saved, or `2` if it obtained none. `Ctrl+C` writes a clean end marker and returns `130`. A valid recording prefix without an end marker can still be inspected, but it is reported as incomplete. A malformed or truncated JSON line is an error, rather than being silently discarded.
+Status messages and final counts go to stderr. A bounded capture exits `0` when at least one snapshot was saved, or `2` if it obtained none. `Ctrl+C` preserves committed whole records, writes a clean end marker and returns `130`; a partially written record is rolled back before finalization. The interrupted recording's timeline ends at the last included record, with longer actual polling time reported separately. A valid recording prefix without an end marker can still be inspected, but it is reported as incomplete. A malformed or truncated JSON line is an error, rather than being silently discarded.
 
 New recordings preserve the capture's filter query, selected stable keys and optional byte budget in the header. Summaries and replay diagnostics expose these as `capture_selection` and `recording_max_bytes`. An empty query/key list explicitly means the capture used no selection filter. Older files without selection metadata report `capture_selection: null`, because their original selection is unknown. Applying a new filter during review does not change that original capture metadata.
 
@@ -196,7 +198,7 @@ Replay speed accepts `0.1` through `100`; the default is `1`. It changes playbac
 
 The recording's polling interval and stale threshold are authoritative during review. `--poll-interval` and `--stale-after` cannot be combined with `--replay`; use `--speed` or the Source playback controls to change playback rate while preserving the recorded timing and quality rules.
 
-Press `F4` in any view to pause or resume replay. Pausing freezes the recorded cursor, chart time and source ages while you inspect the workspace. On Source (`6`), the `[-]` and `[+]` buttons change playback speed, and **Restart** returns to the beginning with a fresh recorded-data store while keeping the current layout and assignments. The command palette exposes the same actions. The display identifies **PAUSED** and **ENDED** even with the header hidden; a completed replay needs Restart to play again. Watches remain disabled throughout replay.
+Press `F4` in any view to pause or resume replay. Pausing freezes the recorded cursor, chart time and source ages while you inspect the workspace. On Source (`6`), use the `[-]` and `[+]` buttons or the `-` / `+` keys to change playback speed; `=` also increases it. **Restart** returns to the beginning with a fresh recorded-data store while keeping the current layout and assignments. The command palette exposes the same actions. The display identifies **PAUSED** and **ENDED** even with the header hidden; a completed replay needs Restart to play again. Watches remain disabled throughout replay.
 
 Source also shows the original provider, capture time in UTC, recorder version, recorded timing, original filter and requested keys, and any saved byte budget. Large key selections have a counted, bounded preview. File validation distinguishes pending, complete, incomplete and invalid recordings; the stop reason identifies sample, duration, size or interrupted capture. This keeps the recording's origin and completion status visible while you browse historical values.
 

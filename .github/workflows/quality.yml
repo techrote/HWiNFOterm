@@ -102,3 +102,39 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
+  standalone:
+    name: Qualified Windows x64 application
+    needs: portable
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Build separate bundle with pinned official CPython
+        shell: powershell
+        run: |
+          $small = Join-Path $env:RUNNER_TEMP "hwinfo-small-application"
+          python scripts/build_portable.py --require-clean --output-dir $small
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = (Get-ChildItem -LiteralPath $small -Filter "*-portable.zip").FullName
+          python scripts/build_standalone.py $archive --download-runtime --output-dir dist/standalone
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Qualify actual bundled interpreter without system Python fallback
+        shell: powershell
+        run: |
+          $bundle = (Get-ChildItem dist/standalone/*-windows-x64.zip).FullName
+          python scripts/verify_standalone.py $bundle --report dist/standalone/standalone-qualification.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload qualified standalone application and provenance
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: HWiNFOterm-windows-x64-${{ github.event.pull_request.head.sha || github.sha }}
+          path: dist/standalone/
+          if-no-files-found: error
+          retention-days: 30

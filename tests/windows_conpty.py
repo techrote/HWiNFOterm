@@ -73,7 +73,8 @@ class PROCESS_INFORMATION(ct.Structure):
 class PseudoConsole:
     """Host one child with a bounded output buffer and explicit handle cleanup."""
 
-    def __init__(self, command: list[str], cwd: str, *, columns: int = 120, rows: int = 40):
+    def __init__(self, command: list[str], cwd: str, *, columns: int = 120, rows: int = 40,
+                 environment: dict[str, str] | None = None):
         if os.name != "nt":
             raise OSError("ConPTY requires Windows")
         self.kernel = ct.WinDLL("kernel32", use_last_error=True)
@@ -110,8 +111,15 @@ class PseudoConsole:
                 startup.lpAttributeList = ct.cast(attributes, ct.c_void_p)
                 process = PROCESS_INFORMATION()
                 command_line = ct.create_unicode_buffer(subprocess.list2cmdline(command))
+                environment_block = None
+                flags = 0x00080000
+                if environment is not None:
+                    environment_block = ct.create_unicode_buffer(
+                        "\0".join(f"{key}={value}" for key, value in sorted(environment.items(), key=lambda item: item[0].upper())) + "\0\0"
+                    )
+                    flags |= 0x00000400  # CREATE_UNICODE_ENVIRONMENT
                 self._check(self.kernel.CreateProcessW(
-                    None, command_line, None, None, False, 0x00080000, None, cwd,
+                    None, command_line, None, None, False, flags, environment_block, cwd,
                     ct.byref(startup), ct.byref(process),
                 ), "CreateProcessW")
                 self.process, self.thread_handle = process.hProcess, process.hThread

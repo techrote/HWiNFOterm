@@ -108,6 +108,8 @@ The [Quality workflow](.github/workflows/quality.yml) installs the package and r
 
 The [December delivery qualification](docs/delivery-qualification-2026-12-08.md) records completed hosted runs, exact artifact hashes, native Unicode/paste and packaged-dashboard evidence, and their limits. The [November quality audit](docs/quality-audit-2026-11-04.md) preserves the earlier reliability findings and original baseline.
 
+The [contributor architecture guide](docs/architecture.md) explains source, history, replay, recording and rendering boundaries. The [qualification index](docs/qualification.md) links measured experiments, preserved reports and public source snapshots for reproduction.
+
 Build the portable evaluator with the standard library alone:
 
 ```powershell

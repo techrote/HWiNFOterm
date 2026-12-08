@@ -889,19 +889,31 @@ class ReplayThread:
         if self.thread.is_alive() and threading.current_thread() is not self.thread:
             self.thread.join(timeout=2.0)
 
+    def _stop_requested(self) -> bool:
+        with self._timing_lock:
+            return self._stopped
+
     def _run(self) -> None:
+        if self._stop_requested():
+            return
         try:
             with SessionReader(self.path) as reader:
                 with self._timing_lock:
+                    if self._stopped:
+                        return
                     self._info = ReplayInfo(header=reader.header)
                     self._wall_origin = reader.header.created_at
                     self._started = self._anchor_monotonic = time.monotonic()
                 # Preserve a concurrent display/retention edit while installing
                 # authoritative timing from the recording's header.
                 with self.store.lock:
+                    if self._stop_requested():
+                        return
                     self.store.set_limits(self.store.history_seconds, reader.header.stale_after)
                 end_reason = "incomplete"
                 for event in reader:
+                    if self._stop_requested():
+                        return
                     with self._timing_lock:
                         self._next_elapsed = event.elapsed
                     while True:
@@ -915,27 +927,47 @@ class ReplayThread:
                             if not self._paused and self._clock_locked(time.monotonic()) >= event.elapsed:
                                 self.elapsed = event.elapsed
                                 break
-                    if event.snapshot is not None:
-                        self.store.ingest(event.snapshot, self._wall_origin + event.elapsed, monotonic_at=event.elapsed,
-                                          recorded_fresh=event.fresh)
-                        if event.state == "stale":
-                            self.store.source_stale("REPLAY: recorded provider was stale")
-                    elif event.kind == "error":
-                        self.store.source_error(f"REPLAY: {event.message}")
-                    elif event.kind == "end":
-                        end_reason = event.limit or event.reason
+                    # Check after acquiring the store lock as well: another
+                    # consumer may have held it longer than stop()'s bounded
+                    # join, leaving this observation queued for application.
+                    with self.store.lock:
+                        if self._stop_requested():
+                            return
+                        if event.snapshot is not None:
+                            self.store.ingest(event.snapshot, self._wall_origin + event.elapsed, monotonic_at=event.elapsed,
+                                              recorded_fresh=event.fresh)
+                            if event.state == "stale":
+                                self.store.source_stale("REPLAY: recorded provider was stale")
+                        elif event.kind == "error":
+                            self.store.source_error(f"REPLAY: {event.message}")
+                        elif event.kind == "end":
+                            end_reason = event.limit or event.reason
+                    if self._stop_requested():
+                        return
                     self.store.notify_update(self.on_update)
+                    # A reentrant observer may stop its own worker. Do not
+                    # request the next record (or publish EOF) after it returns.
+                    if self._stop_requested():
+                        return
+                with self.store.lock:
+                    with self._timing_lock:
+                        if self._stopped:
+                            return
+                        self.finished = True
+                        self._paused = False
+                        self._info = ReplayInfo(reader.header, reader.complete, end_reason)
+                    suffix = "complete" if reader.complete else "incomplete recording"
+                    self.store.complete_replay(f"REPLAY ENDED · historical data · {suffix}")
+                if not self._stop_requested():
+                    self.store.notify_update(self.on_update)
+        except (OSError, SessionError) as exc:
+            with self.store.lock:
                 with self._timing_lock:
+                    if self._stopped:
+                        return
                     self.finished = True
                     self._paused = False
-                    self._info = ReplayInfo(reader.header, reader.complete, end_reason)
-                suffix = "complete" if reader.complete else "incomplete recording"
-                self.store.complete_replay(f"REPLAY ENDED · historical data · {suffix}")
+                    self._info = ReplayInfo(self._info.header, False, "invalid")
+                self.store.source_error(f"Replay failed: {_safe_text(str(exc))}")
+            if not self._stop_requested():
                 self.store.notify_update(self.on_update)
-        except (OSError, SessionError) as exc:
-            with self._timing_lock:
-                self.finished = True
-                self._paused = False
-                self._info = ReplayInfo(self._info.header, False, "invalid")
-            self.store.source_error(f"Replay failed: {_safe_text(str(exc))}")
-            self.store.notify_update(self.on_update)
