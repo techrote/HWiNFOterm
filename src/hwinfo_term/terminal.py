@@ -17,6 +17,9 @@ from typing import Any
 
 ESC = "\x1b"
 CSI = ESC + "["
+MAX_PASTE_CHARACTERS = 16_384
+MAX_QUEUED_CHARACTERS = 65_536
+PASTE_END = CSI + "201~"
 
 
 def cell_width(char: str) -> int:
@@ -48,6 +51,7 @@ class Event:
     wheel: int = 0
     control: bool = False
     shift: bool = False
+    truncated: bool = False
 
 
 class Canvas:
@@ -211,14 +215,20 @@ class TerminalSession:
         self._console_modes: list[tuple[Any, int]] = []
         self._input_file_mode: int | None = None
         self._kernel32: Any = None
+        self._windows_input: Any = None
         self._termios_state = None
-        self._input_queue: queue.Queue[str | None] = queue.Queue()
+        self._input_queue: queue.Queue[str | None] = queue.Queue(maxsize=MAX_QUEUED_CHARACTERS)
         self._pending_input: deque[str | None] = deque()
         self._reader: threading.Thread | None = None
         self._closed = False
+        self._active = False
         self._ansi_buffer = ""
         self._ansi_deadline = 0.0
         self._ansi_overflow = False
+        self._paste_active = False
+        self._paste_buffer: list[str] = []
+        self._paste_tail = ""
+        self._paste_overflow = False
 
     def __enter__(self) -> "TerminalSession":
         try:
@@ -226,10 +236,11 @@ class TerminalSession:
                 self._enter_windows()
             else:
                 self._enter_posix()
-            sys.stdout.write(CSI + "?1049h" + CSI + "?25l" + CSI + "2J" + CSI + "H")
+            sys.stdout.write(CSI + "?1049h" + CSI + "?25l" + CSI + "?2004h" + CSI + "2J" + CSI + "H")
             if self.mouse:
                 sys.stdout.write(CSI + "?1000h" + CSI + "?1002h" + CSI + "?1006h" + CSI + "?1004h")
             sys.stdout.flush()
+            self._active = True
             self._reader = threading.Thread(target=self._read_loop, daemon=True, name="terminal-input")
             self._reader.start()
             return self
@@ -241,11 +252,23 @@ class TerminalSession:
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         self.close()
 
+    def set_mouse_enabled(self, enabled: bool) -> None:
+        """Apply the pointer setting to the current terminal without restarting."""
+        enabled = bool(enabled)
+        if enabled == self.mouse:
+            return
+        if self._active and not self._closed:
+            suffix = "h" if enabled else "l"
+            sys.stdout.write("".join(CSI + f"?{mode}{suffix}" for mode in (1000, 1002, 1006, 1004)))
+            sys.stdout.flush()
+        self.mouse = enabled
+
     def _enter_windows(self) -> None:
         try:
             import ctypes
             import msvcrt
             from ctypes import wintypes as w
+            from .windows_input import WindowsInput
 
             kernel = ctypes.WinDLL("kernel32", use_last_error=True)
             kernel.GetStdHandle.argtypes = [w.DWORD]
@@ -261,7 +284,7 @@ class TerminalSession:
                 if handle and kernel.GetConsoleMode(handle, ctypes.byref(mode)):
                     if standard_handle == 0xFFFFFFF6:
                         # VT input, raw keys, no Quick Edit selection pauses.
-                        requested = (mode.value | 0x0200 | 0x0080) & ~(0x0001 | 0x0002 | 0x0004 | 0x0040)
+                        requested = (mode.value | 0x0200 | 0x0080 | 0x0010) & ~(0x0001 | 0x0002 | 0x0004 | 0x0040)
                         fallback = requested & ~0x0200
                     else:
                         # Delay wrapping at the final screen cell so a complete
@@ -270,6 +293,8 @@ class TerminalSession:
                         fallback = mode.value | 0x0001 | 0x0004
                     if kernel.SetConsoleMode(handle, requested) or kernel.SetConsoleMode(handle, fallback):
                         self._console_modes.append((handle, mode.value))
+                        if standard_handle == 0xFFFFFFF6:
+                            self._windows_input = WindowsInput(kernel, handle, lambda: self.mouse)
             self._input_file_mode = msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
         except (AttributeError, OSError, ValueError):
             pass
@@ -285,16 +310,36 @@ class TerminalSession:
         except (ImportError, OSError, ValueError):
             self._termios_state = None
 
+    def _enqueue_input(self, char: str | None) -> bool:
+        # Backpressure bounds memory for pasted text and mouse floods. A
+        # closing session also releases a reader waiting on a full queue.
+        while not self._closed:
+            try:
+                self._input_queue.put(char, timeout=0.05)
+                return True
+            except queue.Full:
+                continue
+        return False
+
     def _read_loop(self) -> None:
         try:
             if os.name == "nt":
-                import msvcrt
+                if self._windows_input is not None:
+                    while not self._closed:
+                        text = self._windows_input.read()
+                        if not text:
+                            time.sleep(0.01)
+                        for char in text:
+                            if not self._enqueue_input(char):
+                                return
+                else:
+                    import msvcrt
 
-                while not self._closed:
-                    if msvcrt.kbhit():
-                        self._input_queue.put(msvcrt.getwch())
-                    else:
-                        time.sleep(0.01)
+                    while not self._closed:
+                        if msvcrt.kbhit():
+                            self._enqueue_input(msvcrt.getwch())
+                        else:
+                            time.sleep(0.01)
             else:
                 import select
 
@@ -303,16 +348,17 @@ class TerminalSession:
                 while not self._closed:
                     ready, _, _ = select.select([fd], [], [], 0.1)
                     if ready and not self._closed:
-                        value = os.read(fd, 1)
+                        value = os.read(fd, 4096)
                         if not value:
                             for char in decoder.decode(b"", final=True):
-                                self._input_queue.put(char)
-                            self._input_queue.put(None)
+                                self._enqueue_input(char)
+                            self._enqueue_input(None)
                             return
                         for char in decoder.decode(value):
-                            self._input_queue.put(char)
+                            if not self._enqueue_input(char):
+                                return
         except (EOFError, OSError, ValueError):
-            self._input_queue.put(None)
+            self._enqueue_input(None)
 
     def _next_char(self, timeout: float) -> str | None:
         if self._pending_input:
@@ -320,6 +366,8 @@ class TerminalSession:
         return self._input_queue.get(timeout=max(0.0, timeout))
 
     def next_event(self, timeout: float = 0.08) -> Event | None:
+        if self._paste_active:
+            return self._finish_paste(timeout)
         if self._ansi_buffer:
             if time.monotonic() < self._ansi_deadline:
                 return self._finish_vt_event()
@@ -330,7 +378,7 @@ class TerminalSession:
             return None
         if char is None:
             return Event("eof")
-        if os.name == "nt" and char in {"\x00", "\xe0"}:
+        if os.name == "nt" and self._windows_input is None and char in {"\x00", "\xe0"}:
             try:
                 code = self._next_char(0.05)
             except queue.Empty:
@@ -362,6 +410,43 @@ class TerminalSession:
         self._ansi_deadline = time.monotonic() + 0.25
         self._ansi_overflow = False
         return self._finish_vt_event()
+
+    def _finish_paste(self, timeout: float) -> Event | None:
+        """Consume one bounded chunk without dispatching its bytes as keys.
+
+        Overflow and fragmented terminators stay in paste mode until the end
+        marker arrives. A truncated frame therefore fails closed instead of
+        interpreting a late payload tail as application commands.
+        """
+        deadline = time.monotonic() + 0.035
+        for _ in range(8192):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            try:
+                char = self._next_char(min(max(0.0, timeout), remaining))
+            except queue.Empty:
+                return None
+            if char is None:
+                self._paste_active = False
+                self._paste_buffer.clear()
+                self._paste_tail = ""
+                return Event("eof")
+            self._paste_tail += char
+            while self._paste_tail and not PASTE_END.startswith(self._paste_tail):
+                if len(self._paste_buffer) < MAX_PASTE_CHARACTERS:
+                    self._paste_buffer.append(self._paste_tail[0])
+                else:
+                    self._paste_overflow = True
+                self._paste_tail = self._paste_tail[1:]
+            if self._paste_tail == PASTE_END:
+                event = Event("paste", text="" if self._paste_overflow else "".join(self._paste_buffer), truncated=self._paste_overflow)
+                self._paste_active = False
+                self._paste_buffer.clear()
+                self._paste_tail = ""
+                self._paste_overflow = False
+                return event
+        return None
 
     def _finish_vt_event(self) -> Event | None:
         # Retain split reports between frames. Unknown CSI finals still end the
@@ -406,6 +491,12 @@ class TerminalSession:
         return None
 
     def _vt_event(self, sequence: str) -> Event | None:
+        if sequence == "[200~":
+            self._paste_active = True
+            self._paste_buffer.clear()
+            self._paste_tail = ""
+            self._paste_overflow = False
+            return None
         if sequence.startswith("[") and sequence[1:2] == "<":
             match = re.fullmatch(r"<([0-9]+);([0-9]+);([0-9]+)([Mm])", sequence[1:])
             if not match:
@@ -456,12 +547,13 @@ class TerminalSession:
         if self._closed:
             return
         self._closed = True
+        self._active = False
         if self._reader is not None and self._reader is not threading.current_thread() and self._reader.is_alive():
             self._reader.join(timeout=0.25)
         sequences = ""
         if self.mouse:
             sequences += CSI + "?1004l" + CSI + "?1006l" + CSI + "?1002l" + CSI + "?1000l"
-        sequences += CSI + "?25h" + CSI + "0m" + CSI + "?1049l"
+        sequences += CSI + "?2004l" + CSI + "?25h" + CSI + "0m" + CSI + "?1049l"
         try:
             sys.stdout.write(sequences)
             sys.stdout.flush()

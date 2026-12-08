@@ -156,3 +156,38 @@ at `37383f0d5da4e1616bab787d3014e65b8aed865d` retained 250,000 samples and
 as the budget experiment. The report's timings include allocation tracing;
 they do not measure recording throughput, disk I/O, native provider performance,
 or whole-process memory.
+
+## Catalogue churn qualification
+
+[A bounded catalogue replacement campaign](evidence/telemetry-catalogue-churn-2026-12-08.json)
+at clean commit `cbe9fbbd8a2bda8607083bba33c01031c3a6909d` first filled each
+store's 250,000-sample allowance, then replaced half of the active identities
+per round for 100 rounds. Each case used a pool three times its active size.
+The campaign also introduced missing values, source failures, stale gaps,
+retention-setting changes, and one backwards wall-clock correction. A final
+31-second stall under a 30-second age limit expired history and removed metadata
+before a fresh observation recovered current values.
+
+| Active readings | Identity pool | Maximum retained records | Maximum retained samples | Removed records after final expiry |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 3,000 | 2,024 | 250,000 | 0 |
+| 5,000 | 15,000 | 6,024 | 250,000 | 0 |
+| 10,000 | 30,000 | 11,024 | 250,000 | 0 |
+
+All assertions passed across 2,366,000 reading updates. The observed retired
+cache never exceeded 1,024 records; current values and metadata matched each
+accepted source catalogue. Numeric histories remained finite, ordered, within
+their fair allowance, and aligned with their interruption segments. This was
+a 93.698-second, allocation-traced Linux/Python 3.12.16 run with synthetic data.
+It checks these bounded workloads; it does not establish unlimited leak freedom,
+native provider performance, or whole-process memory requirements.
+
+To repeat it:
+
+```console
+python scripts/qualify_telemetry.py --phase churn --counts 1000 5000 10000 --churn-rounds 100 --output telemetry-churn.json
+```
+
+The script limits a churn campaign to 5,000,000 input readings. The regular test
+suite also runs smaller versions with constrained metadata caches and with
+numeric history disabled.

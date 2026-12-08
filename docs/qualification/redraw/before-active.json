@@ -1,0 +1,54 @@
+{
+  "frames": 180,
+  "snapshot_calls": 181,
+  "provider_updates": 24,
+  "notifications": 24,
+  "canvas_diff_cpu_seconds": 0.3024564280000003,
+  "ui_notification_registered": false,
+  "wall_seconds": 17.965190762999555,
+  "cpu_seconds": 3.52661863,
+  "exit": 0,
+  "mode": "active",
+  "source": {
+    "revision": "4d788cb4754c4230a4e8aefd6c93e69ad921de92",
+    "source_tree": "5fdf222ee25a14912a8ae5871582469b7ba5c3d5",
+    "source_sha256": "d30a326008debc8894465db68e9c97041a01e2f962c92452747a3e9cf10ece5b",
+    "module_sha256": {
+      "src/hwinfo_term/__init__.py": "45adf23c0d6c5d195d53a3b69090ab638d28aa66a9ca144daff6deeae0c59c46",
+      "src/hwinfo_term/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
+      "src/hwinfo_term/analytics.py": "a52b8b516f6e7b05e786176d47e86af0fddb5a7fb1eca79ff565a0b79d08ba16",
+      "src/hwinfo_term/cli.py": "0125fee90447bb8da8f824823683a8dec19c17c16e2d7c773168fe12ddfd0342",
+      "src/hwinfo_term/config.py": "0d9977913f76639ebaf1b35363537eca495ed34cbf6e5f754655cb605818d2a6",
+      "src/hwinfo_term/diagnostics.py": "08414d5f1cb02bfeccf5284c94454df8d1ac2035145ffbef989947de42e33687",
+      "src/hwinfo_term/history.py": "ed75a8ce90ca0566a8a2d9f733078f87bdab3c59dd25ff6750338074951565cc",
+      "src/hwinfo_term/hwinfo.py": "430d10ccde834b90278cc6f646aa4ca4fbd9c391ab61e7c061d688656e9d308a",
+      "src/hwinfo_term/model.py": "07fa1db2ecc6dea27d3838d2e32baabf81b94df941ecc222af5e188452e9a65c",
+      "src/hwinfo_term/queries.py": "9e97440fa3a786f3f6f9b398bfd21f53254d003174cf43d797e83411ea615d40",
+      "src/hwinfo_term/session_stats.py": "4190a1dda431c20172fed22020c5b5228190d942919e10623719295163d9f809",
+      "src/hwinfo_term/sessions.py": "4b6614cd46882ac4758d13b7fc59d9695c24a074daea90b5627d33f7fcc467e4",
+      "src/hwinfo_term/terminal.py": "4d54698a49bd3d0e271e0c95c9174eea59bdd66ff46d28c24da013f1225dbc7b",
+      "src/hwinfo_term/theme.py": "78b0a0f3891931fca73e4318eae6287a9b9303496ea80a338d1b0e7353ebdc4c",
+      "src/hwinfo_term/tui.py": "4ac32966cd950a38613cdc088198de157a2087cae2a4786ed9d4705fa78502f3"
+    },
+    "source_dirty": false
+  },
+  "script_sha256": "4926e6891f5eddd3a6051711970002dd522f1a0ceb438c42b6c4a9cc370cba78",
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "captured_at": "2026-12-08T03:01:40.574559+00:00",
+  "terminal_bytes": 88687,
+  "terminal_restored": true,
+  "screen": {
+    "columns": 160,
+    "rows": 50
+  },
+  "readings": 1000,
+  "poll_seconds": 0.75,
+  "seconds_per_view": 6.0,
+  "views": [
+    "dashboard",
+    "sensors",
+    "cards"
+  ],
+  "synthetic": true
+}

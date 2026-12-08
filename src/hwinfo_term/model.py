@@ -110,9 +110,11 @@ class TelemetryStore:
         self._stale_interruption = False
         self._last_ingest_wall: float | None = None
         self._source_mode = "live"
+        self._replay_clock_attached = False
         self._replay_completed_clock: float | None = None
         self._replay_completed_wall: float | None = None
         self.set_source_mode(source_mode)
+        self._replay_clock_attached = source_mode == "replay" and (monotonic_clock is not None or wall_clock is not None)
 
     @property
     def source_mode(self) -> str:
@@ -145,6 +147,8 @@ class TelemetryStore:
         with self.lock:
             if mode == self._source_mode:
                 return
+            if self._replay_clock_attached or self._replay_completed_clock is not None:
+                raise ValueError("a replay timeline cannot change source mode; construct a new telemetry store")
             if self.status.sample_count or self._source_error is not None or self._source_stale_message is not None:
                 raise ValueError("source mode must be selected before reading samples")
             self._source_mode = mode
@@ -182,6 +186,7 @@ class TelemetryStore:
                 raise ValueError("replay clocks must be selected before reading samples")
             self._clock = clock
             self._wall_clock = wall_clock
+            self._replay_clock_attached = True
 
     def source_age(self) -> float | None:
         """Elapsed source age in the selected provider's time domain."""
@@ -605,6 +610,7 @@ class ReaderThread:
     def __init__(self, store: TelemetryStore, interval: float, on_update: Callable[[], None] | None = None):
         self.store = store
         self.interval = _interval(interval)
+        self.store.set_source_mode("live")
         self.on_update = on_update
         self.stop_event = threading.Event()
         self._wake_event = threading.Event()
@@ -683,8 +689,8 @@ def demo_snapshot(sequence: int, now: float | None = None) -> Snapshot:
 class DemoThread:
     def __init__(self, store: TelemetryStore, interval: float, on_update: Callable[[], None] | None = None):
         self.store = store
-        self.store.set_source_mode("demo")
         self.interval = _interval(interval)
+        self.store.set_source_mode("demo")
         self.on_update = on_update
         self.stop_event = threading.Event()
         self._wake_event = threading.Event()

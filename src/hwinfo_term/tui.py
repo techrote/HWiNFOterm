@@ -6,16 +6,22 @@ import copy
 import datetime as dt
 import math
 import shutil
-import statistics
 import sys
+import threading
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .config import HISTORY_CHART_STYLES, MAX_HISTORY_CHART_ROWS, TILES, save_config
+from .analytics import chart_fraction, finite_mean, time_weighted_average
+from .config import HISTORY_CHART_STYLES, MAX_HISTORY_CHART_ROWS, MAX_WATCH_EVENTS, SENSOR_QUALITIES, SENSOR_SORTS, TILES, save_config
+from .hwinfo import Reading
+from .history import HistoryColumns, HistorySamples, sample_columns, time_columns
 from .model import DemoThread, ReaderThread, SensorRecord, SourceStatus, TelemetryStore
-from .terminal import Canvas, Event, TerminalSession, cell_width
+from .queries import compile_query, matches_reading
+from .sessions import ReplayThread
+from .terminal import Canvas, Event, TerminalSession, _safe_text, cell_width
 from .theme import Theme, detect_colour_mode, make_theme, shift_anchor_hue, theme_document, theme_names
 
 
@@ -72,9 +78,19 @@ COMMANDS = [
     CommandSpec("view.theme", "Theme and palette", "View", ("5",), "Choose a semantic theme and inspect its LUT."),
     CommandSpec("view.source", "HWiNFO source", "View", ("6",), "Show provider connection and sample health."),
     CommandSpec("view.help", "Help", "View", ("?",), "Show keyboard, mouse, and feature help."),
-    CommandSpec("cards.add", "Add a sensor card", "Cards", (), "Add a card by searching the live sensor catalog."),
+    CommandSpec("cards.add", "Add a sensor card", "Cards", ("n",), "Add a card by searching the live sensor catalog."),
+    CommandSpec("cards.edit", "Assign selected card", "Cards", ("enter",), "Choose the reading displayed by the selected card."),
+    CommandSpec("cards.remove", "Remove selected card", "Cards", ("delete",), "Remove the selected card without changing other cards."),
+    CommandSpec("cards.move_previous", "Move selected card earlier", "Cards", ("ctrl+up",), "Move the selected card one position earlier."),
+    CommandSpec("cards.move_next", "Move selected card later", "Cards", ("ctrl+down",), "Move the selected card one position later."),
     CommandSpec("command_palette.open", "Command palette", "Navigate", ("ctrl+p",), "Search and invoke every application command."),
     CommandSpec("ui.toggle_chrome", "Hide or show header", "Interface", ("f2",), "Collapse or restore the title, tab, and source rows."),
+    CommandSpec("ui.settings", "Monitoring and display settings", "Interface", ("f3",), "Change polling, stale timeout, history window, colour mode, ASCII, and mouse input."),
+    CommandSpec("source.retry", "Retry source connection now", "Source", ("ctrl+r",), "Wake the reader's retry delay without discarding retained readings or changing source quality."),
+    CommandSpec("replay.toggle_pause", "Pause or resume session replay", "Replay", ("f4",), "Freeze recorded time for inspection, or continue playback."),
+    CommandSpec("replay.slower", "Slow down session replay", "Replay", (), "Reduce playback speed without changing the recorded observation times."),
+    CommandSpec("replay.faster", "Speed up session replay", "Replay", (), "Increase playback speed without changing the recorded observation times."),
+    CommandSpec("replay.restart", "Restart session replay", "Replay", (), "Play the recording from the beginning at the current speed, retaining the dashboard layout."),
     CommandSpec("app.quit", "Quit HWiNFOterm", "Application", ("q", "ctrl+c"), "Close the TUI and restore the terminal."),
     CommandSpec("tile.focus_next", "Focus next tile", "Tiles", ("tab",), "Move focus through visible tiles."),
     CommandSpec("tile.maximize", "Maximize or restore tile", "Tiles", ("m",), "Give the focused tile the full workspace."),
@@ -86,8 +102,16 @@ COMMANDS = [
     CommandSpec("layout.column_more", "Widen left column", "Layout", ("]",), "Adjust the dashboard's vertical split."),
     CommandSpec("layout.row_less", "Shorten top row", "Layout", ("-",), "Adjust the dashboard's horizontal split."),
     CommandSpec("layout.row_more", "Heighten top row", "Layout", ("=",), "Adjust the dashboard's horizontal split."),
-    CommandSpec("sensor.filter", "Filter sensors", "Sensors", ("/",), "Search sensor and reading names."),
+    CommandSpec("sensor.filter", "Filter sensors", "Sensors", ("/",), "Search words, quoted phrases, or kind:/unit:/sensor:/label:/key: fields; prefix - to exclude."),
+    CommandSpec("sensor.sort_next", "Change sensor sort order", "Sensors", ("s",), "Cycle category, device, reading name, and descending value within each unit."),
+    CommandSpec("sensor.kind_next", "Change sensor type filter", "Sensors", ("k",), "Cycle the reading types available in the sensor catalog."),
+    CommandSpec("sensor.pinned_only", "Show only pinned sensors", "Sensors", ("o",), "Toggle the sensor catalog between all readings and pinned readings."),
+    CommandSpec("sensor.quality_next", "Change sensor quality filter", "Sensors", ("l",), "Show all readings, available values, or unavailable/stale/missing readings."),
+    CommandSpec("sensor.filter_clear", "Clear all sensor filters", "Sensors", ("ctrl+l",), "Clear the text, type, quality, and pinned-only sensor filters."),
     CommandSpec("sensor.pin_toggle", "Pin or unpin selected sensor", "Sensors", ("p",), "Add or remove a reading from dashboard metrics."),
+    CommandSpec("metrics.remove_selected", "Remove selected live metric", "Metrics", ("delete",), "Remove the selected reading from Live Metrics."),
+    CommandSpec("history.track_selected", "Track selected sensor history", "History", ("insert",), "Add the selected reading to Recent History without evicting existing metrics."),
+    CommandSpec("history.untrack_selected", "Remove selected history metric", "History", ("delete",), "Remove the selected reading from Recent History and its groups."),
     CommandSpec("metrics.toggle_bar_labels", "Toggle metric labels inside bars", "Metrics", ("b",), "Show each live metric title and value inside its bar."),
     CommandSpec("history.group_manage", "Manage recent-history groups", "History", ("g",), "Create groups and choose which recent metrics they contain."),
     CommandSpec("history.group_prev", "Previous recent-history group", "History", ("left",), "Show the previous recent-history group."),
@@ -98,8 +122,15 @@ COMMANDS = [
     CommandSpec("history.chart_rows_more", "Taller selected history chart", "History", (".",), "Show more vertical rows for the selected metric's history chart."),
     CommandSpec("history.chart_style_next", "Next selected history chart style", "History", (";",), "Cycle the selected metric through block, stem, and point charts."),
     CommandSpec("history.stats_averages_toggle", "Toggle rolling history averages", "History", ("a",), "Show or hide 1-minute and 5-minute rolling averages in chart readouts."),
+    CommandSpec("history.axis_toggle", "Switch history samples or time axis", "History", ("z",), "Toggle one sample per column and elapsed-time bins; source gaps stay marked."),
+    CommandSpec("history.zoom_in", "Shorten history time window", "History", ("{",), "Show a shorter elapsed-time chart window."),
+    CommandSpec("history.zoom_out", "Lengthen history time window", "History", ("}",), "Show a longer elapsed-time chart window."),
     CommandSpec("watch.add", "Add threshold watch", "Alerts", ("w",), "Create a hysteresis watch for the selected sensor."),
+    CommandSpec("watch.edit", "Edit selected watch", "Alerts", ("enter",), "Change the trigger, rearm, duration, and direction of a watch."),
+    CommandSpec("watch.toggle_enabled", "Pause or resume selected watch", "Alerts", ("space",), "Pause evaluation without treating an active watch as cleared."),
     CommandSpec("watch.delete", "Remove selected watch", "Alerts", ("x",), "Remove the selected threshold watch."),
+    CommandSpec("alerts.toggle_events", "Switch watches and event history", "Alerts", ("tab",), "Browse the full retained event history independently of the watch list."),
+    CommandSpec("theme.previous", "Previous theme", "Theme", (), "Return to the previous included semantic theme."),
     CommandSpec("theme.next", "Next theme", "Theme", ("t",), "Cycle through the included semantic themes."),
     CommandSpec("theme.editor", "Edit palette", "Theme", ("e",), "Open the LUTEXskin-inspired palette composer."),
     CommandSpec("theme.cycle", "Toggle cyclic palette", "Theme", ("c",), "Wrap the palette's endpoint interpolation."),
@@ -132,6 +163,24 @@ def _registry() -> dict[str, CommandSpec]:
 
 
 COMMAND_REGISTRY = _registry()
+SETTINGS_FIELDS = (
+    ("poll_interval", "Poll interval", "0.25–5 seconds; provider read cadence"),
+    ("stale_after", "Stale timeout", "1–120 seconds without a source update"),
+    ("history_seconds", "History window", "30–86400 seconds; sample limits also apply"),
+    ("colour_mode", "Colour mode", "Auto, truecolour, 256, 16, or monochrome"),
+    ("ascii", "ASCII display", "Use simple text borders and chart markers"),
+    ("mouse", "Mouse input", "Report clicks, drags, and wheel scrolling"),
+    ("history_x_axis", "Chart X axis", "Samples or elapsed-time bins; ! marks source gaps"),
+    ("history_chart_seconds", "Chart time span", "10–86400 seconds shown by elapsed-time charts"),
+)
+NUMERIC_SETTINGS = {
+    "poll_interval": (0.25, 5.0, 0.25),
+    "stale_after": (1.0, 120.0, 1.0),
+    "history_seconds": (30, 86_400, 60),
+    "history_chart_seconds": (10, 86_400, 10),
+}
+COLOUR_CHOICES = ("auto", "truecolor", "256", "16", "mono")
+HISTORY_TIME_WINDOWS = (10, 30, 60, 120, 300, 900, 1800, 3600, 21600, 86400)
 
 
 class TUIApp:
@@ -144,19 +193,34 @@ class TUIApp:
         colour_mode: str | None = None,
         ascii_only: bool | None = None,
         mouse: bool | None = None,
+        replay_path: Path | None = None,
+        replay_speed: float = 1.0,
     ):
+        if demo and replay_path is not None:
+            raise ValueError("demo and replay are separate sources")
         self.state_dir = state_dir
         self.config = config
         self.config_error = config_error
         self.demo = demo
-        self.colour_mode = colour_mode or detect_colour_mode(config.get("colour_mode", "auto"))
+        self.replay_path = Path(replay_path) if replay_path is not None else None
+        self.replay_speed = replay_speed
+        self.colour_preference = colour_mode or config.get("colour_mode", "auto")
+        self.colour_mode = detect_colour_mode(self.colour_preference)
         self.ascii_only = config.get("ascii", False) if ascii_only is None else ascii_only
         self.mouse_enabled = config.get("mouse", True) if mouse is None else mouse
         if not self.mouse_enabled:
             self.config["mouse"] = False
-        self.store = TelemetryStore(config.get("history_seconds", 900), config.get("stale_after", 5.0))
+        self.store = TelemetryStore(
+            config.get("history_seconds", 900), config.get("stale_after", 5.0),
+            source_mode="replay" if self.replay_path is not None else "demo" if demo else "live",
+        )
         self.store.set_limits(config.get("history_seconds", 900), config.get("stale_after", 5.0))
-        self.reader = DemoThread(self.store, config.get("poll_interval", 0.75)) if demo else ReaderThread(self.store, config.get("poll_interval", 0.75))
+        self._source_updated = threading.Event()
+        if self.replay_path is not None:
+            self.reader = ReplayThread(self.store, self.replay_path, speed=replay_speed, on_update=self._source_updated.set)
+        else:
+            source = DemoThread if demo else ReaderThread
+            self.reader = source(self.store, config.get("poll_interval", 0.75), on_update=self._source_updated.set)
         self.view = "dashboard"
         self.overlay: str | None = None
         self.overlay_query = ""
@@ -164,6 +228,11 @@ class TUIApp:
         self.watch_form: dict[str, Any] | None = None
         self.watch_form_field = 0
         self.watch_delete_index = 0
+        self.settings_draft: dict[str, Any] | None = None
+        self.settings_index = 0
+        self.settings_editing = False
+        self._terminal_session: TerminalSession | None = None
+        self.save_error: str | None = None
         self.focused_tile = config.get("focused_tile", "metrics")
         self.tile_scroll = {tile: 0 for tile in TILES}
         self.tile_scroll["cards"] = 0
@@ -185,6 +254,10 @@ class TUIApp:
         self.group_name_mode: str | None = None
         self.group_delete_name: str | None = None
         self.watch_index = int(config.get("watch_index", 0))
+        self.alerts_show_events = False
+        self.event_index = 0
+        self.event_detail: dict[str, Any] | None = None
+        self.event_detail_scroll = 0
         self.theme_name = config.get("theme", "LUTEX Night")
         if self.theme_name not in theme_names():
             self.theme_name = "LUTEX Night"
@@ -218,9 +291,9 @@ class TUIApp:
         for watch in self.config.get("watches", []):
             if not watch.get("active"):
                 watch["since"] = None
-        self._source_mode = "demo" if demo else "hwinfo"
+        self._source_mode = self.store.source_mode
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         self.config["tile_order"] = self.tile_order.copy()
         self.config["hidden_tiles"] = [tile for tile in self.tile_order if tile in self.hidden_tiles]
         self.config["focused_tile"] = self.focused_tile
@@ -234,11 +307,16 @@ class TUIApp:
         self.config["theme_document"] = copy.deepcopy(self.theme_custom)
         self.config["ascii"] = self.ascii_only
         self.config["mouse"] = self.mouse_enabled
-        self.config["colour_mode"] = self.colour_mode
+        self.config["colour_mode"] = self.colour_preference
         try:
             save_config(self.state_dir, self.config)
         except (OSError, TypeError, ValueError) as exc:
-            self._message(f"Could not save settings: {exc}", 8)
+            self.save_error = f"Could not save settings: {exc}"
+            self._message(self.save_error, 8)
+            return False
+        self.save_error = None
+        self.config_error = None
+        return True
 
     def _message(self, value: str, seconds: float = 3.5) -> None:
         self.status_message = value
@@ -247,6 +325,92 @@ class TUIApp:
     def _new_theme(self) -> None:
         self.theme = make_theme(self.theme_name, self.theme_custom, self.colour_mode)
         self.previous_frame = None
+
+    def _open_settings(self) -> None:
+        if self.overlay == "settings":
+            return
+        if self.theme_editing:
+            self._message("Commit or cancel the palette preview before changing display settings")
+            return
+        self.settings_draft = {
+            "poll_interval": f"{self.config.get('poll_interval', 0.75):g}",
+            "stale_after": f"{self.config.get('stale_after', 5.0):g}",
+            "history_seconds": str(self.config.get("history_seconds", 900)),
+            "colour_mode": self.colour_preference,
+            "ascii": self.ascii_only,
+            "mouse": self.mouse_enabled,
+            "history_x_axis": self.config.get("history_x_axis", "samples"),
+            "history_chart_seconds": str(self.config.get("history_chart_seconds", 60)),
+        }
+        self.settings_index = 0
+        self.settings_editing = False
+        self.overlay = "settings"
+
+    def _adjust_setting(self, direction: int) -> None:
+        if self.settings_draft is None:
+            return
+        key = SETTINGS_FIELDS[self.settings_index][0]
+        value = self.settings_draft[key]
+        if key in NUMERIC_SETTINGS:
+            low, high, step = NUMERIC_SETTINGS[key]
+            try:
+                current = float(value)
+                if not math.isfinite(current):
+                    raise ValueError
+            except (ValueError, TypeError, OverflowError):
+                current = float(self.config.get(key, low))
+            self.settings_draft[key] = f"{min(high, max(low, current + direction * step)):g}"
+        elif key == "colour_mode":
+            index = COLOUR_CHOICES.index(value) if value in COLOUR_CHOICES else 0
+            self.settings_draft[key] = COLOUR_CHOICES[(index + direction) % len(COLOUR_CHOICES)]
+        elif key == "history_x_axis":
+            self.settings_draft[key] = "time" if value == "samples" else "samples"
+        else:
+            self.settings_draft[key] = not value
+        self.settings_editing = False
+
+    def _save_settings(self) -> None:
+        if self.settings_draft is None:
+            return
+        values: dict[str, Any] = dict(self.settings_draft)
+        for index, (key, label, _) in enumerate(SETTINGS_FIELDS):
+            if key not in NUMERIC_SETTINGS:
+                continue
+            low, high, _ = NUMERIC_SETTINGS[key]
+            try:
+                value = float(values[key])
+                if not math.isfinite(value) or not low <= value <= high:
+                    raise ValueError
+                if key in {"history_seconds", "history_chart_seconds"} and not value.is_integer():
+                    raise ValueError
+                values[key] = int(value) if key in {"history_seconds", "history_chart_seconds"} else value
+            except (ValueError, TypeError, OverflowError):
+                self.settings_index = index
+                self.settings_editing = False
+                integral = key in {"history_seconds", "history_chart_seconds"}
+                self._message(f"{label} must be {'a whole number ' if integral else ''}from {low:g} to {high:g}", 6)
+                return
+        try:
+            if self._terminal_session is not None:
+                self._terminal_session.set_mouse_enabled(values["mouse"])
+        except (OSError, ValueError) as exc:
+            self._message(f"Could not update terminal mouse input: {exc}", 6)
+            return
+        self.config.update(values)
+        self.store.set_limits(values["history_seconds"], values["stale_after"])
+        set_interval = getattr(self.reader, "set_interval", None)
+        if set_interval is not None:
+            set_interval(values["poll_interval"])
+        self.colour_preference = values["colour_mode"]
+        self.colour_mode = detect_colour_mode(self.colour_preference)
+        self.ascii_only = values["ascii"]
+        self.mouse_enabled = values["mouse"]
+        self._new_theme()
+        self._cancel_drag()
+        self.overlay = None
+        self.settings_draft = None
+        if self._save():
+            self._message("Monitoring and display settings applied")
 
     def _style(self, zone: str, part: str, state: str = "default", foreground: str = "text.primary", background: str = "surface.base") -> tuple[str, str, bool, str]:
         resolved = self.theme.resolve(zone, part, state)
@@ -293,8 +457,35 @@ class TUIApp:
             self.previous_frame = None
             self._save()
             self._message("Header hidden · F2 shows it" if self.config["chrome_hidden"] else "Header shown · F2 hides it")
+        elif command_id == "ui.settings":
+            self._open_settings()
+        elif command_id == "source.retry":
+            retry = getattr(self.reader, "retry_now", None)
+            if retry is not None:
+                retry()
+                self._message("Source retry requested")
+            else:
+                self._message("This source uses recorded session timing")
+        elif command_id.startswith("replay."):
+            self._control_replay(command_id)
         elif command_id == "cards.add":
+            self.view = "cards"
             self._open_cards_editor(None)
+        elif command_id == "cards.edit":
+            self.view = "cards"
+            records, _ = self.store.snapshot()
+            self._initialize_cards(records)
+            index = self.cards_selected_index
+            if index is None and self.config.get("cards_keys"):
+                index = 0
+            self._open_cards_editor(index)
+        elif command_id == "cards.remove":
+            if self.cards_selected_index is not None:
+                self._remove_card(self.cards_selected_index)
+        elif command_id in {"cards.move_previous", "cards.move_next"}:
+            if self.cards_selected_index is not None:
+                delta = -1 if command_id == "cards.move_previous" else 1
+                self._reorder_card(self.cards_selected_index, self.cards_selected_index + delta)
         elif command_id == "app.quit":
             self.quit_requested = True
         elif command_id == "tile.focus_next":
@@ -340,8 +531,44 @@ class TUIApp:
         elif command_id == "sensor.filter":
             self.overlay = "filter"
             self.overlay_query = self.filter_text
+        elif command_id == "sensor.sort_next":
+            value = self.config.get("sensor_sort", "category")
+            index = SENSOR_SORTS.index(value) if value in SENSOR_SORTS else 0
+            self.config["sensor_sort"] = SENSOR_SORTS[(index + 1) % len(SENSOR_SORTS)]
+            self._catalog_changed()
+        elif command_id == "sensor.kind_next":
+            records, _ = self.store.snapshot()
+            kinds = ["all"] + sorted({row.reading.kind for row in records.values()} - {"all"})
+            value = self.config.get("sensor_kind", "all")
+            index = kinds.index(value) if value in kinds else 0
+            self.config["sensor_kind"] = kinds[(index + 1) % len(kinds)]
+            self._catalog_changed()
+        elif command_id == "sensor.pinned_only":
+            self.config["sensor_pinned_only"] = not self.config.get("sensor_pinned_only", False)
+            self._catalog_changed()
+        elif command_id == "sensor.quality_next":
+            value = self.config.get("sensor_quality", "all")
+            index = SENSOR_QUALITIES.index(value) if value in SENSOR_QUALITIES else 0
+            self.config["sensor_quality"] = SENSOR_QUALITIES[(index + 1) % len(SENSOR_QUALITIES)]
+            self._catalog_changed()
+        elif command_id == "sensor.filter_clear":
+            self.filter_text = ""
+            self.config.update(sensor_kind="all", sensor_quality="all", sensor_pinned_only=False)
+            self._catalog_changed()
         elif command_id == "sensor.pin_toggle":
             self._toggle_pin()
+        elif command_id == "metrics.remove_selected":
+            if self.selected_sensor:
+                self._remove_metric(self.selected_sensor)
+        elif command_id == "history.track_selected":
+            if self.selected_sensor:
+                self._add_history_metric(self.selected_sensor)
+            else:
+                self._message("Select a sensor to track its history")
+        elif command_id == "history.untrack_selected":
+            key = self._selected_history_metric_key()
+            if key:
+                self._remove_history_metric(key)
         elif command_id == "metrics.toggle_bar_labels":
             self.config["metric_bar_labels"] = not bool(self.config.get("metric_bar_labels", False))
             self._save()
@@ -365,24 +592,34 @@ class TUIApp:
             self._cycle_history_chart_style()
         elif command_id == "history.stats_averages_toggle":
             self._toggle_history_averages()
+        elif command_id == "history.axis_toggle":
+            self.config["history_x_axis"] = "time" if self.config.get("history_x_axis") != "time" else "samples"
+            self._save()
+            self._message(f"History X axis: {self._history_axis_label()} · ! marks source gaps")
+        elif command_id in {"history.zoom_in", "history.zoom_out"}:
+            self._zoom_history_time(-1 if command_id == "history.zoom_in" else 1)
         elif command_id == "watch.add":
+            self.alerts_show_events = False
             self._open_watch_form()
+        elif command_id == "watch.edit":
+            self.alerts_show_events = False
+            self._open_watch_form(edit=True)
+        elif command_id == "watch.toggle_enabled":
+            self.alerts_show_events = False
+            self._toggle_watch_enabled()
         elif command_id == "watch.delete":
+            self.alerts_show_events = False
             if not self.config.get("watches"):
                 self._message("There are no threshold watches to remove")
             else:
                 self.overlay = "watch_delete"
                 self.watch_delete_index = min(self.watch_index, len(self.config["watches"]) - 1)
-        elif command_id == "theme.next":
-            if self.theme_editing:
-                self._message("Commit or cancel the palette preview before changing themes")
-                return
-            names = theme_names()
-            self.theme_name = names[(names.index(self.theme_name) + 1) % len(names)] if self.theme_name in names else names[0]
-            self.theme_custom = {}
-            self._new_theme()
-            self._save()
-            self._message(f"Theme: {self.theme_name}")
+        elif command_id == "alerts.toggle_events":
+            self.view = "alerts"
+            self.alerts_show_events = not self.alerts_show_events
+            self._selection_scroll_pending.add("events" if self.alerts_show_events else "alerts")
+        elif command_id in {"theme.previous", "theme.next"}:
+            self._cycle_theme(-1 if command_id.endswith("previous") else 1)
         elif command_id == "theme.editor":
             self._open_theme_editor()
         elif command_id.startswith("theme.") and self.theme_editing:
@@ -456,18 +693,16 @@ class TUIApp:
 
     def _add_history_metric(self, key: str) -> None:
         keys = self.config.setdefault("history_keys", [])
+        if key not in keys and len(keys) >= 256:
+            self._message("Recent History supports up to 256 metrics; remove one before adding another")
+            return
         if key in keys:
             keys.remove(key)
         keys.insert(0, key)
-        evicted = keys[8:]
-        del keys[8:]
-        if evicted:
-            for group in self.config.setdefault("history_groups", []):
-                if isinstance(group, dict) and isinstance(group.get("metrics"), list):
-                    group["metrics"] = [member for member in group["metrics"] if member not in evicted]
         self.config["history_initialized"] = True
         self.selected_sensor = key
         self.tile_scroll["history"] = 0
+        self._selection_scroll_pending.update({"history", "recent"})
         self._tile_focus("history")
         self._save()
         self._message("Metric added to Recent History")
@@ -546,6 +781,8 @@ class TUIApp:
             keys = self.config.get("cards_keys", [])
             if self.cards_selected_index is not None and 0 <= self.cards_selected_index < len(keys):
                 return keys[self.cards_selected_index]
+        elif self.view == "history":
+            return self.selected_sensor
         else:
             return None
         return self.selected_sensor if self.selected_sensor in keys else (keys[0] if keys else None)
@@ -566,6 +803,7 @@ class TUIApp:
         rows = min(MAX_HISTORY_CHART_ROWS, max(1, self._history_chart_rows(key) + delta))
         self.config.setdefault("history_chart_rows", {})[key] = rows
         self.selected_sensor = key
+        self._selection_scroll_pending.update({"history", "recent", "cards"})
         self._save()
         records, _ = self.store.snapshot()
         label = records[key].reading.label if key in records else key
@@ -683,25 +921,45 @@ class TUIApp:
         self._save()
         self._message(message)
 
-    def _open_watch_form(self) -> None:
+    def _open_watch_form(self, edit: bool = False) -> None:
         records, _ = self.store.snapshot()
-        record = records.get(self.selected_sensor) if self.selected_sensor else None
-        if record is None:
+        watches = self.config.get("watches", [])
+        watch = watches[self.watch_index] if edit and 0 <= self.watch_index < len(watches) else None
+        if edit and watch is None:
+            self._message("There are no threshold watches to edit")
+            return
+        key = watch["sensor"] if watch else self.selected_sensor
+        record = records.get(key) if key else None
+        if record is None and watch is None:
             self._message("Choose a live sensor before adding a watch")
             return
-        current = record.value if record.value is not None else 0.0
-        if record.reading.kind == "temperature" or "°c" in record.reading.unit.lower() or record.reading.unit.lower() == "c":
+        current = record.value if record is not None and record.value is not None else 0.0
+        direction = "above"
+        if watch:
+            direction = watch.get("direction", "above")
+            above, below = float(watch["above"]), float(watch["below"])
+        elif record.reading.kind == "fan":
+            direction = "below"
+            below = max(0.0, current * 0.5)
+            above = max(below + 100.0, current * 0.75)
+        elif record.reading.kind == "temperature" or "°c" in record.reading.unit.lower() or record.reading.unit.lower() == "c":
             above = 85.0
         elif record.reading.unit == "%":
             above = min(100.0, current + max(5.0, (100.0 - current) * 0.2))
         else:
             above = current + max(1.0, abs(current) * 0.15)
-        below = above - max(2.0, abs(above) * 0.05)
+        if watch is None and direction == "above":
+            below = above - max(2.0, abs(above) * 0.05)
+        trigger, rearm = (below, above) if direction == "below" else (above, below)
         self.watch_form = {
-            "sensor": self.selected_sensor,
-            "label": record.reading.label,
-            "unit": record.reading.unit,
-            "fields": [f"{above:.2f}", f"{below:.2f}", "0"],
+            "sensor": key,
+            "label": record.reading.label if record else watch.get("label", key),
+            "unit": record.reading.unit if record else watch.get("unit", ""),
+            "bind_unit": record is not None or "unit" in (watch or {}),
+            "kind": record.reading.kind if record else watch.get("kind"),
+            "direction": direction,
+            "edit_index": self.watch_index if watch else None,
+            "fields": [f"{trigger:g}", f"{rearm:g}", f"{watch.get('duration', 0):g}" if watch else "0"],
         }
         self.watch_form_field = 0
         self.overlay = "watch_form"
@@ -710,34 +968,76 @@ class TUIApp:
         if not self.watch_form:
             return
         try:
-            above, below, duration = (float(value) for value in self.watch_form["fields"])
+            trigger, rearm, duration = (float(value) for value in self.watch_form["fields"])
+            direction = self.watch_form.get("direction", "above")
+            above, below = (rearm, trigger) if direction == "below" else (trigger, rearm)
             if not all(math.isfinite(value) for value in (above, below, duration)):
                 raise ValueError
             if below > above or duration < 0 or duration > 3600:
                 raise ValueError
-        except (ValueError, TypeError):
-            self._message("Check the watch values: below ≤ above and duration 0–3600 seconds")
+        except (ValueError, TypeError, OverflowError):
+            self._message("Check trigger/rearm order and duration 0–3600 s; Ctrl+A clears a field", 6)
             return
         watches = self.config.setdefault("watches", [])
-        if len(watches) >= 256:
+        index = self.watch_form.get("edit_index")
+        if index is not None and not 0 <= index < len(watches):
+            self._message("The watch being edited no longer exists")
+            return
+        if index is None and len(watches) >= 256:
             self._message("Watch limit reached")
             return
-        watch_id = f"watch-{int(time.time() * 1000) % 1_000_000_000}"
-        watches.append({
-            "id": watch_id,
+        previous = watches[index] if index is not None else None
+        item = {
+            "id": previous["id"] if previous else f"watch-{uuid.uuid4().hex[:16]}",
             "sensor": self.watch_form["sensor"],
             "label": self.watch_form["label"],
             "above": above,
             "below": below,
+            "direction": direction,
+            "enabled": previous.get("enabled", True) if previous else True,
             "duration": duration,
             "active": False,
             "since": None,
-        })
-        self.watch_index = len(watches) - 1
+        }
+        if self.watch_form.get("bind_unit", "unit" in self.watch_form):
+            item["unit"] = self.watch_form.get("unit", "")
+        if self.watch_form.get("kind") is not None:
+            item["kind"] = self.watch_form["kind"]
+        if previous is None:
+            watches.append(item)
+            self.watch_index = len(watches) - 1
+        else:
+            self._watch_pending.pop(id(previous), None)
+            watches[index] = item
+            self.watch_index = index
+        self._selection_scroll_pending.add("alerts")
         self.overlay = None
         self.watch_form = None
         self._save()
-        self._message("Threshold watch added")
+        self._message("Threshold watch updated; waiting for a fresh sample" if previous else "Threshold watch added")
+
+    def _toggle_watch_direction(self) -> None:
+        if self.watch_form:
+            self.watch_form["direction"] = "above" if self.watch_form.get("direction") == "below" else "below"
+            fields = self.watch_form["fields"]
+            fields[0], fields[1] = fields[1], fields[0]
+
+    def _toggle_watch_enabled(self) -> None:
+        watches = self.config.get("watches", [])
+        if not 0 <= self.watch_index < len(watches):
+            self._message("There are no threshold watches to pause")
+            return
+        watch = watches[self.watch_index]
+        watch["enabled"] = not watch.get("enabled", True)
+        self._watch_pending.pop(id(watch), None)
+        if not watch.get("active"):
+            watch["since"] = None
+        self._save()
+        self._message("Watch resumed; waiting for a fresh sample" if watch["enabled"] else "Watch paused; active state is retained")
+
+    @staticmethod
+    def _watch_compatible(watch: dict[str, Any], record: SensorRecord) -> bool:
+        return all(field not in watch or watch[field] == getattr(record.reading, field) for field in ("unit", "kind"))
 
     def _remove_watch(self) -> None:
         watches = self.config.get("watches", [])
@@ -748,6 +1048,40 @@ class TUIApp:
             self._save()
             self._message(f"Removed watch: {removed.get('label', removed.get('id', 'watch'))}")
         self.overlay = None
+
+    def _control_replay(self, command_id: str) -> None:
+        if self.replay_path is None or self.store.source_mode != "replay":
+            self._message("Replay controls apply to a recorded session")
+            return
+        if command_id == "replay.restart":
+            speed = self.reader.speed
+            self.reader.stop()
+            self.store = TelemetryStore(self.config.get("history_seconds", 900), self.config.get("stale_after", 5.0), source_mode="replay")
+            self.reader = ReplayThread(self.store, self.replay_path, speed=speed, on_update=self._source_updated.set)
+            self.replay_speed = speed
+            self._sample_count = 0
+            self._source_interruption_count = 0
+            self._watch_pending.clear()
+            self.previous_frame = None
+            self.reader.start()
+            self._message(f"Replay restarted at {speed:g}×")
+        elif command_id == "replay.toggle_pause":
+            if self.reader.finished:
+                self._message("Replay ended · choose Restart to play it again")
+                return
+            paused = self.reader.toggle_pause()
+            self._message(f"Replay {'paused' if paused else 'resumed'} at {self.reader.position:g} s")
+        elif command_id in {"replay.slower", "replay.faster"}:
+            current = self.reader.speed
+            steps = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 100.0)
+            if command_id == "replay.faster":
+                speed = next((step for step in steps if step > current), steps[-1])
+            else:
+                speed = next((step for step in reversed(steps) if step < current), steps[0])
+            self.reader.set_speed(speed)
+            self.replay_speed = speed
+            self._message(f"Replay speed: {speed:g}× recorded timing")
+        self._source_updated.set()
 
     def _open_theme_editor(self) -> None:
         self.view = "theme"
@@ -760,6 +1094,23 @@ class TUIApp:
         self.theme_editing = True
         self._new_theme_preview()
         self._message("Palette preview: arrows choose/adjust; Enter commits, Esc cancels", 6)
+
+    def _select_theme(self, name: str) -> None:
+        if self.theme_editing:
+            self._message("Commit or cancel the palette preview before changing themes")
+            return
+        if name not in theme_names() or name == self.theme_name:
+            return
+        self.theme_name = name
+        self.theme_custom = {}
+        self._new_theme()
+        self._save()
+        self._message(f"Theme: {self.theme_name}")
+
+    def _cycle_theme(self, delta: int) -> None:
+        names = theme_names()
+        current = names.index(self.theme_name) if self.theme_name in names else 0
+        self._select_theme(names[(current + delta) % len(names)])
 
     def _new_theme_preview(self) -> None:
         if not self.theme_working:
@@ -820,6 +1171,9 @@ class TUIApp:
             anchors.sort(key=lambda item: float(item["position"]))
             self.theme_anchor_index = anchors.index(anchor)
         elif command_id == "theme.anchor_edit":
+            if anchors[self.theme_anchor_index].get("locked"):
+                self._message("Unlock this palette stop before editing its colour")
+                return
             self.theme_colour_draft = anchors[self.theme_anchor_index].get("colour", "#")
             self.overlay = "theme_hex"
             return
@@ -872,11 +1226,18 @@ class TUIApp:
         if not anchors:
             self.overlay = None
             return
+        if anchors[self.theme_anchor_index].get("locked"):
+            self._message("Unlock this palette stop before editing its colour")
+            return
         anchors[self.theme_anchor_index]["colour"] = self.theme_colour_draft.lower()
         self.overlay = None
         self._new_theme_preview()
 
     def _check_watches(self, records: dict[str, SensorRecord], status: SourceStatus) -> None:
+        if self.store.source_mode == "replay":
+            # Historical sessions must never issue live threshold events.
+            self._watch_pending.clear()
+            return
         sample_count = status.sample_count
         new_sample = sample_count != self._sample_count
         interrupted = status.interruption_count != self._source_interruption_count
@@ -889,6 +1250,9 @@ class TUIApp:
         for watch in self.config.get("watches", []):
             watch_id = id(watch)
             record = records.get(watch.get("sensor"))
+            if not watch.get("enabled", True):
+                self._watch_pending.pop(watch_id, None)
+                continue
             if interrupted or skipped_samples:
                 # A recovered failure or an unobserved provider sample may have
                 # broken continuity even if this frame contains a good value.
@@ -896,7 +1260,9 @@ class TUIApp:
                 if not watch.get("active") and watch.get("since") is not None:
                     watch["since"] = None
                     changed = True
-            if status.state not in {"connected", "demo"} or record is None or self.store.quality(record, now) != "good" or record.value is None:
+            if (status.state not in {"connected", "demo"} or record is None
+                    or self.store.quality(record, now) != "good" or record.value is None
+                    or not self._watch_compatible(watch, record)):
                 self._watch_pending.pop(watch_id, None)
                 if watch.get("since") is not None and not watch.get("active"):
                     watch["since"] = None
@@ -905,26 +1271,31 @@ class TUIApp:
             if not new_sample:
                 continue
             value = record.value
+            low_direction = watch.get("direction") == "below"
+            above, below = float(watch["above"]), float(watch["below"])
+            triggers = value <= below if low_direction else value >= above
+            clears = value >= above and value > below if low_direction else value <= below and value < above
             if watch.get("active"):
-                if value <= float(watch["below"]) and value < float(watch["above"]):
-                    self._add_event(watch, "cleared", value)
+                if clears:
+                    self._add_event(watch, "cleared", value, record)
                     watch["active"] = False
                     watch["since"] = None
                     changed = True
                 self._watch_pending.pop(watch_id, None)
-            elif value >= float(watch["above"]):
+            elif triggers:
                 pending = self._watch_pending.get(watch_id)
-                if pending is None or not 0 <= record.observed_at - pending[1] < self.store.stale_after:
+                observation_clock = record.observed_monotonic if record.observed_monotonic is not None else record.observed_at
+                if pending is None or not 0 <= observation_clock - pending[1] < self.store.stale_after:
                     watch["since"] = now
-                    pending = (clock, record.observed_at)
+                    pending = (clock, observation_clock)
                     changed = True
-                self._watch_pending[watch_id] = (pending[0], record.observed_at)
+                self._watch_pending[watch_id] = (pending[0], observation_clock)
                 duration = max(0.0, float(watch.get("duration", 0)))
                 if clock - pending[0] >= duration:
                     watch["active"] = True
                     self._watch_pending.pop(watch_id, None)
                     changed = True
-                    self._add_event(watch, "triggered", value)
+                    self._add_event(watch, "triggered", value, record)
             else:
                 # Hysteresis applies to an active watch. A pending trigger needs
                 # every observed value to continue satisfying the trigger bound.
@@ -935,8 +1306,10 @@ class TUIApp:
         if changed:
             self._save()
 
-    def _add_event(self, watch: dict[str, Any], state: str, value: float) -> None:
+    def _add_event(self, watch: dict[str, Any], state: str, value: float, record: SensorRecord | None = None) -> None:
         events = self.config.setdefault("events", [])
+        selected = events[min(self.event_index, len(events) - 1)] if self.alerts_show_events and events else None
+        low_direction = watch.get("direction") == "below"
         events.insert(0, {
             "time": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
             "watch": watch.get("id", ""),
@@ -944,9 +1317,38 @@ class TUIApp:
             "label": watch.get("label", watch.get("sensor", "")),
             "state": state,
             "value": value,
+            "unit": record.reading.unit if record is not None else watch.get("unit", ""),
+            "direction": "below" if low_direction else "above",
+            "trigger": watch.get("below" if low_direction else "above"),
+            "rearm": watch.get("above" if low_direction else "below"),
+            "duration": watch.get("duration", 0.0),
+            "source_mode": self.store.source_mode,
         })
-        del events[100:]
+        del events[MAX_WATCH_EVENTS:]
+        if selected is not None:
+            self.event_index = next((index for index, event in enumerate(events) if event is selected), len(events) - 1)
+            self._selection_scroll_pending.add("events")
         self._message(f"{watch.get('label', 'Sensor')} watch {state}: {value:g}", 6)
+
+    def _open_event_detail(self, index: int | None = None) -> None:
+        events = self.config.get("events", [])
+        if not events:
+            self._message("There are no recorded watch events")
+            return
+        self.event_index = min(len(events) - 1, max(0, self.event_index if index is None else index))
+        # Detail remains stable if a fresh event arrives at the head of the list.
+        self.event_detail = copy.deepcopy(events[self.event_index])
+        self.event_detail_scroll = 0
+        self.overlay = "event_detail"
+
+    def _open_event_history(self) -> None:
+        if not self.event_detail or not self.event_detail.get("sensor"):
+            self._message("This event has no sensor key")
+            return
+        self.selected_sensor = self.event_detail["sensor"]
+        self.view = "history"
+        self.overlay = None
+        self.event_detail = None
 
     def _cancel_drag(self) -> None:
         if not self.drag:
@@ -985,7 +1387,11 @@ class TUIApp:
                 self._cancel_drag()
             return
         if event.kind == "mouse":
-            self._handle_mouse(event)
+            if self.mouse_enabled:
+                self._handle_mouse(event)
+            return
+        if event.kind == "paste":
+            self._handle_paste(event.text, event.truncated)
             return
         if event.kind == "text":
             self._handle_text(event.text)
@@ -994,17 +1400,30 @@ class TUIApp:
             self._handle_key(event.key, event)
 
     def _handle_text(self, value: str) -> None:
-        if self.overlay == "palette":
-            self.overlay_query += value
+        if self.overlay == "settings":
+            if self.settings_draft is None:
+                return
+            key = SETTINGS_FIELDS[self.settings_index][0]
+            if key in NUMERIC_SETTINGS and all(char in "0123456789.+-eE" for char in value):
+                current = str(self.settings_draft[key]) if self.settings_editing else ""
+                self.settings_draft[key] = (current + value)[:24]
+                self.settings_editing = True
+            elif value == " " and key not in NUMERIC_SETTINGS:
+                self._adjust_setting(1)
+        elif self.overlay == "palette":
+            self.overlay_query = (self.overlay_query + value)[:128]
             self.overlay_index = 0
         elif self.overlay == "cards_edit":
-            self.overlay_query += value
+            self.overlay_query = (self.overlay_query + value)[:128]
             self.cards_candidate_index = 0
         elif self.overlay == "filter":
-            self.overlay_query += value
+            self.overlay_query = (self.overlay_query + value)[:128]
         elif self.overlay == "history_group_name":
             if len(self.overlay_query) < 32 and value.isprintable():
                 self.overlay_query += value
+        elif self.overlay == "event_detail":
+            if value.lower() == "h":
+                self._open_event_history()
         elif self.overlay == "history_groups":
             if value.lower() == "n":
                 self._open_history_group_name("new")
@@ -1025,9 +1444,12 @@ class TUIApp:
                 self.overlay = "history_groups"
             return
         elif self.overlay == "watch_form" and self.watch_form:
+            if value.lower() == "d":
+                self._toggle_watch_direction()
+                return
             fields = self.watch_form["fields"]
             current = fields[self.watch_form_field]
-            if value.isdigit() or (value in ".-" and value not in current):
+            if len(current) < 24 and (value.isdigit() or (value in ".-+eE" and value not in current)):
                 fields[self.watch_form_field] = current + value
         elif self.overlay == "theme_hex":
             if value in "0123456789abcdefABCDEF" and len(self.theme_colour_draft) < 7:
@@ -1061,10 +1483,48 @@ class TUIApp:
             self._dispatch("sensor.filter")
         elif value == "?":
             self._dispatch("view.help")
+        elif self.view == "alerts" and self.alerts_show_events and value.lower() in {"x", " "}:
+            return
         elif self.view == "recent" and value in {"[", "]"}:
             self._dispatch("history.columns_less" if value == "[" else "history.columns_more")
+        elif value == " " and (self.view == "alerts" or (self.view == "dashboard" and self.focused_tile == "alerts")):
+            self._dispatch("watch.toggle_enabled")
         else:
             self._dispatch_by_key(value.lower())
+
+    def _handle_paste(self, text: str, truncated: bool = False) -> None:
+        """Insert plain text only into a deliberately opened editing field."""
+        if truncated:
+            self._message("Paste exceeds 16,384 characters; no text was inserted", 5)
+            return
+        value = _safe_text(text)
+        if self.overlay in {"palette", "filter", "cards_edit"}:
+            self.overlay_query = (self.overlay_query + value)[:128]
+            self.overlay_index = 0
+            self.cards_candidate_index = 0
+        elif self.overlay == "history_group_name":
+            self.overlay_query = (self.overlay_query + value)[:32]
+        elif self.overlay == "theme_hex":
+            colour = value.strip().removeprefix("#")
+            if len(colour) == 6 and all(char in "0123456789abcdefABCDEF" for char in colour):
+                self.theme_colour_draft = "#" + colour
+            else:
+                self._message("Paste a six-digit hex colour, with or without #")
+        elif self.overlay == "watch_form" or (self.overlay == "settings" and SETTINGS_FIELDS[self.settings_index][0] in NUMERIC_SETTINGS):
+            number_text = value.strip()
+            try:
+                if len(number_text) > 24 or not math.isfinite(float(number_text)):
+                    raise ValueError
+            except (ValueError, OverflowError):
+                self._message("Paste a finite numeric value into this field")
+                return
+            if self.overlay == "watch_form" and self.watch_form is not None:
+                self.watch_form["fields"][self.watch_form_field] = number_text
+            elif self.settings_draft is not None:
+                self.settings_draft[SETTINGS_FIELDS[self.settings_index][0]] = number_text
+                self.settings_editing = True
+        else:
+            self._message("Pasted text is accepted only in an editing field")
 
     def _handle_key(self, key: str, event: Event) -> None:
         if key in {"ctrl+c", "ctrl+d"}:
@@ -1072,6 +1532,42 @@ class TUIApp:
             return
         if key == "f2":
             self._dispatch("ui.toggle_chrome")
+            return
+        if key == "f3":
+            self._dispatch("ui.settings")
+            return
+        if key == "f4":
+            self._dispatch("replay.toggle_pause")
+            return
+        if self.overlay == "settings":
+            if key == "escape":
+                self.overlay = None
+                self.settings_draft = None
+            elif key in {"enter", "ctrl+s"}:
+                self._save_settings()
+            elif key in {"up", "down", "tab"}:
+                delta = -1 if key == "up" or (key == "tab" and event.shift) else 1
+                self.settings_index = (self.settings_index + delta) % len(SETTINGS_FIELDS)
+                self.settings_editing = False
+            elif key in {"left", "right"}:
+                self._adjust_setting(-1 if key == "left" else 1)
+            elif key in {"backspace", "ctrl+a"} and self.settings_draft is not None:
+                field = SETTINGS_FIELDS[self.settings_index][0]
+                if field in NUMERIC_SETTINGS:
+                    self.settings_draft[field] = "" if key == "ctrl+a" else str(self.settings_draft[field])[:-1]
+                    self.settings_editing = True
+            return
+        if self.overlay == "event_detail":
+            if key == "escape":
+                self.overlay = None
+                self.event_detail = None
+            elif key == "enter":
+                self._open_event_history()
+            elif key in {"up", "down", "pageup", "pagedown"}:
+                amount = 5 if key in {"pageup", "pagedown"} else 1
+                self.event_detail_scroll = max(0, self.event_detail_scroll + (-amount if key in {"up", "pageup"} else amount))
+            elif key in {"home", "end"}:
+                self.event_detail_scroll = 1_000_000 if key == "end" else 0
             return
         if self.overlay == "palette":
             if key == "escape" or key == "ctrl+p":
@@ -1125,9 +1621,8 @@ class TUIApp:
                 self.overlay_query = ""
             elif key == "enter":
                 self.filter_text = self.overlay_query.strip()
-                self.tile_scroll["sensors"] = 0
                 self.overlay = None
-                self._save()
+                self._catalog_changed()
             elif key == "backspace":
                 self.overlay_query = self.overlay_query[:-1]
             elif key == "ctrl+a":
@@ -1137,6 +1632,8 @@ class TUIApp:
             if key == "escape":
                 self.overlay = None
                 self.watch_form = None
+            elif key == "tab" and event.shift:
+                self.watch_form_field = max(0, self.watch_form_field - 1)
             elif key == "tab" or key == "enter":
                 if self.watch_form_field < 2:
                     self.watch_form_field += 1
@@ -1147,9 +1644,9 @@ class TUIApp:
                 fields[self.watch_form_field] = fields[self.watch_form_field][:-1]
             elif key == "ctrl+a" and self.watch_form:
                 self.watch_form["fields"][self.watch_form_field] = ""
-            elif key == "left" and self.watch_form:
+            elif key in {"left", "up"} and self.watch_form:
                 self.watch_form_field = max(0, self.watch_form_field - 1)
-            elif key == "right" and self.watch_form:
+            elif key in {"right", "down"} and self.watch_form:
                 self.watch_form_field = min(2, self.watch_form_field + 1)
             elif key == "ctrl+s":
                 self._save_watch_form()
@@ -1191,6 +1688,11 @@ class TUIApp:
                 self.group_metric_index = max(0, self.group_metric_index - 1)
             elif key == "down" and keys:
                 self.group_metric_index = min(len(keys) - 1, self.group_metric_index + 1)
+            elif key in {"pageup", "pagedown"} and keys:
+                delta = -6 if key == "pageup" else 6
+                self.group_metric_index = min(len(keys) - 1, max(0, self.group_metric_index + delta))
+            elif key in {"home", "end"} and keys:
+                self.group_metric_index = len(keys) - 1 if key == "end" else 0
             elif key == "left":
                 self._cycle_history_group(-1)
             elif key == "right":
@@ -1219,10 +1721,25 @@ class TUIApp:
                 self._dispatch("theme.hue_up")
             elif key == "down":
                 self._dispatch("theme.hue_down")
+            elif key in {"home", "end"}:
+                anchors = (self.theme_working or {}).get("palette", {}).get("anchors", [])
+                self.theme_anchor_index = max(0, len(anchors) - 1) if key == "end" else 0
             elif key == "ctrl+p":
                 self._dispatch("command_palette.open")
             elif key == "backspace":
                 return
+            return
+
+        if self.view == "theme" and key in {"up", "down", "left", "right"}:
+            self._cycle_theme(-1 if key in {"up", "left"} else 1)
+            return
+        if self.view == "alerts" and key == "tab":
+            self._dispatch("alerts.toggle_events")
+            return
+        if self.view == "alerts" and self.alerts_show_events and key == "enter":
+            self._open_event_detail()
+            return
+        if self.view == "alerts" and self.alerts_show_events and key in {"space", "x"}:
             return
 
         if self.view == "recent" and key in {"left", "right"}:
@@ -1231,8 +1748,20 @@ class TUIApp:
         if self.view == "recent" and key in {"up", "down"}:
             self._move_recent_selection(-1 if key == "up" else 1)
             return
-        if self.view == "cards" and key in {"up", "down"}:
-            self._move_cards_selection(-1 if key == "up" else 1)
+        if self.view == "cards" and key in {"up", "down"} and event.control:
+            self._dispatch("cards.move_previous" if key == "up" else "cards.move_next")
+            return
+        if self.view == "cards" and key in {"up", "down", "left", "right"}:
+            self._move_cards_selection(-1 if key in {"up", "left"} else 1)
+            return
+        if self.view == "cards" and key in {"enter", "delete"}:
+            self._dispatch("cards.edit" if key == "enter" else "cards.remove")
+            return
+        if key in {"home", "end"}:
+            self._move_to_boundary(key == "end")
+            return
+        if key == "enter" and (self.view == "alerts" or (self.view == "dashboard" and self.focused_tile == "alerts")):
+            self._dispatch("watch.edit")
             return
 
         if key == "escape":
@@ -1257,9 +1786,25 @@ class TUIApp:
     def _dispatch_by_key(self, key: str) -> None:
         for command in COMMANDS:
             if key in command.keys:
-                if command.id.startswith(("history.chart_rows_", "history.chart_style_")):
+                if command.id == "alerts.toggle_events" and self.view != "alerts":
+                    continue
+                if command.id.startswith("cards.") and self.view != "cards":
+                    continue
+                if command.id == "metrics.remove_selected" and not (self.view == "dashboard" and self.focused_tile == "metrics"):
+                    continue
+                if command.id == "history.untrack_selected" and not (self.view == "recent" or (self.view == "dashboard" and self.focused_tile == "history")):
+                    continue
+                if command.id in {"watch.edit", "watch.toggle_enabled"} and self.view != "alerts" and not (self.view == "dashboard" and self.focused_tile == "alerts"):
+                    continue
+                if command.id in {"sensor.sort_next", "sensor.kind_next", "sensor.pinned_only", "sensor.quality_next", "sensor.filter_clear"}:
+                    if self.view != "sensors" and not (self.view == "dashboard" and self.focused_tile == "sensors"):
+                        continue
+                if command.id in {"history.axis_toggle", "history.zoom_in", "history.zoom_out"}:
+                    if self.view not in {"history", "recent", "cards"} and not (self.view == "dashboard" and self.focused_tile == "history"):
+                        continue
+                elif command.id.startswith(("history.chart_rows_", "history.chart_style_")):
                     if not (
-                        self.view in {"recent", "cards"}
+                        self.view in {"recent", "cards", "history"}
                         or (self.view == "dashboard" and self.focused_tile == "history")
                     ):
                         continue
@@ -1271,7 +1816,7 @@ class TUIApp:
                         continue
                 elif command.id.startswith("history.group_") and self.view != "recent":
                     continue
-                elif command.id.startswith("history.") and self.view not in {"recent", "cards"}:
+                elif command.id.startswith("history.") and command.id not in {"history.track_selected", "history.untrack_selected"} and self.view not in {"recent", "cards"}:
                     continue
                 if self.view in {"recent", "cards"} and command.id.startswith(("layout.", "tile.")):
                     continue
@@ -1286,21 +1831,32 @@ class TUIApp:
                 return
 
     def _move_selection(self, delta: int) -> None:
+        if self.view in {"source", "help"}:
+            self.tile_scroll[self.view] = max(0, self.tile_scroll.get(self.view, 0) + delta)
+            return
+        if self.view == "alerts" and self.alerts_show_events:
+            self.event_index = min(max(0, self.event_index + delta), max(0, len(self.config.get("events", [])) - 1))
+            self._selection_scroll_pending.add("events")
+            return
         records, _ = self.store.snapshot()
-        ordered = self._ordered_records(records)
-        if (self.view == "alerts" or (self.view == "dashboard" and self.focused_tile == "alerts")) and self.config.get("watches"):
-            self.watch_index = min(max(0, self.watch_index + delta), len(self.config["watches"]) - 1)
+        if self.view == "alerts" or (self.view == "dashboard" and self.focused_tile == "alerts"):
+            self.watch_index = min(max(0, self.watch_index + delta), max(0, len(self.config.get("watches", [])) - 1))
             self._selection_scroll_pending.add("alerts")
-        elif ordered:
-            if self.selected_sensor not in [record.reading.key for record in ordered]:
-                self.selected_sensor_index = 0
-            else:
-                self.selected_sensor_index = [record.reading.key for record in ordered].index(self.selected_sensor)
-            self.selected_sensor_index = min(max(0, self.selected_sensor_index + delta), len(ordered) - 1)
+            return
+        ordered, target = self._navigation_records(records)
+        if ordered:
+            keys = [record.reading.key for record in ordered]
+            index = keys.index(self.selected_sensor) if self.selected_sensor in keys else (-1 if delta > 0 else len(keys))
+            self.selected_sensor_index = min(max(0, index + delta), len(ordered) - 1)
             self.selected_sensor = ordered[self.selected_sensor_index].reading.key
-            target = "sensors" if self.view == "sensors" or (self.view == "dashboard" and self.focused_tile == "sensors") else "history"
-            self._tile_focus(target)
-            self._selection_scroll_pending.add("sensors")
+            self._selection_scroll_pending.add(target)
+
+    def _navigation_records(self, records: dict[str, SensorRecord]) -> tuple[list[SensorRecord], str]:
+        if self.view == "dashboard" and self.focused_tile == "metrics":
+            return self._featured_records(records), "metrics"
+        if self.view == "dashboard" and self.focused_tile == "history":
+            return [self._card_record(records, key) for key in self.config.get("history_keys", [])], "history"
+        return self._ordered_records(records), "sensors"
 
     def _move_recent_selection(self, delta: int) -> None:
         keys = self._active_history_keys()
@@ -1309,6 +1865,7 @@ class TUIApp:
         index = keys.index(self.selected_sensor) if self.selected_sensor in keys else 0
         index = min(max(0, index + delta), len(keys) - 1)
         self.selected_sensor = keys[index]
+        self._selection_scroll_pending.add("recent")
 
     def _move_cards_selection(self, delta: int) -> None:
         keys = self.config.get("cards_keys", [])
@@ -1316,8 +1873,51 @@ class TUIApp:
             return
         index = self.cards_selected_index if self.cards_selected_index is not None else 0
         self.cards_selected_index = min(max(0, index + delta), len(keys) - 1)
+        self.selected_sensor = keys[self.cards_selected_index]
+        self._selection_scroll_pending.add("cards")
+
+    def _move_to_boundary(self, last: bool) -> None:
+        """Home/End operate on the visible view, preserving stable selection IDs."""
+        if self.view in {"source", "help"}:
+            self.tile_scroll[self.view] = 1_000_000 if last else 0
+        elif self.view == "theme":
+            self._select_theme(theme_names()[-1 if last else 0])
+        elif self.view == "alerts" and self.alerts_show_events:
+            self.event_index = max(0, len(self.config.get("events", [])) - 1) if last else 0
+            self._selection_scroll_pending.add("events")
+        elif self.view == "cards":
+            keys = self.config.get("cards_keys", [])
+            if keys:
+                self.cards_selected_index = len(keys) - 1 if last else 0
+                self.selected_sensor = keys[self.cards_selected_index]
+                self._selection_scroll_pending.add("cards")
+        elif self.view == "recent":
+            keys = self._active_history_keys()
+            if keys:
+                self.selected_sensor = keys[-1 if last else 0]
+                self._selection_scroll_pending.add("recent")
+        elif self.view == "alerts" or (self.view == "dashboard" and self.focused_tile == "alerts"):
+            watches = self.config.get("watches", [])
+            self.watch_index = max(0, len(watches) - 1) if last else 0
+            self._selection_scroll_pending.add("alerts")
+        else:
+            records, _ = self.store.snapshot()
+            rows, target = self._navigation_records(records)
+            if rows:
+                self.selected_sensor_index = len(rows) - 1 if last else 0
+                self.selected_sensor = rows[self.selected_sensor_index].reading.key
+                self._selection_scroll_pending.add(target)
 
     def _scroll(self, delta: int, page: bool = False, tile: str | None = None) -> None:
+        if self.view == "alerts" and self.alerts_show_events:
+            self._move_selection(delta * (6 if page else 3))
+            return
+        if self.view == "theme":
+            if self.theme_editing:
+                self._edit_theme("theme.anchor_prev" if delta < 0 else "theme.anchor_next")
+            else:
+                self._cycle_theme(-1 if delta < 0 else 1)
+            return
         target = tile or (self.focused_tile if self.view == "dashboard" else self.view)
         amount = 6 if page else 3
         self.tile_scroll[target] = max(0, self.tile_scroll.get(target, 0) + delta * amount)
@@ -1333,6 +1933,19 @@ class TUIApp:
                     offset = max(0, selected)
                 elif selected >= offset + capacity:
                     offset = min(max(0, total - capacity), selected - capacity + 1)
+        self.tile_scroll[target] = offset
+        return offset
+
+    def _stack_offset(self, target: str, heights: list[int], capacity: int, selected: int | None) -> int:
+        offset = min(max(0, len(heights) - 1), max(0, self.tile_scroll.get(target, 0)))
+        if target in self._selection_scroll_pending:
+            self._selection_scroll_pending.discard(target)
+            if selected is not None and 0 <= selected < len(heights):
+                offset = min(offset, selected)
+                used = sum(heights[offset:selected]) + min(capacity, heights[selected])
+                while offset < selected and used > capacity:
+                    used -= heights[offset]
+                    offset += 1
         self.tile_scroll[target] = offset
         return offset
 
@@ -1398,12 +2011,7 @@ class TUIApp:
                     self.cards_selected_index = source
                     self._open_cards_editor(source)
                 elif target is not None and 0 <= source < len(keys) and 0 <= int(target) < len(keys):
-                    target = int(target)
-                    if target != source:
-                        keys[source], keys[target] = keys[target], keys[source]
-                        self.cards_selected_index = target
-                        self._save()
-                        self._message("Card order updated")
+                    self._reorder_card(source, int(target))
                 return
             self._save()
             if drag["axis"] == "recent_column":
@@ -1424,6 +2032,18 @@ class TUIApp:
                         max(0, command_count - 1),
                         max(0, self.overlay_index - event.wheel),
                     )
+                elif self.overlay == "settings":
+                    self.settings_index = min(len(SETTINGS_FIELDS) - 1, max(0, self.settings_index - event.wheel))
+                    self.settings_editing = False
+                elif self.overlay == "cards_edit":
+                    records, _ = self.store.snapshot()
+                    count = len(self._card_candidates(records))
+                    self.cards_candidate_index = min(max(0, count - 1), max(0, self.cards_candidate_index - event.wheel))
+                elif self.overlay == "history_groups":
+                    count = len(self.config.get("history_keys", []))
+                    self.group_metric_index = min(max(0, count - 1), max(0, self.group_metric_index - event.wheel))
+                elif self.overlay == "event_detail":
+                    self.event_detail_scroll = max(0, self.event_detail_scroll - event.wheel * 3)
                 return
             tile_hit = next((region for region in reversed(self.hits) if region.action == "tile_focus" and region.contains(event.x, event.y)), None)
             tile = tile_hit.payload if tile_hit else None
@@ -1460,11 +2080,13 @@ class TUIApp:
             self.last_click = None
             overlay_actions = {
                 "overlay_surface", "palette_close", "palette_command", "filter_apply", "watch_field",
-                "watch_save", "watch_cancel", "watch_delete_confirm", "watch_delete_cancel",
+                "watch_save", "watch_cancel", "watch_direction", "watch_delete_confirm", "watch_delete_cancel",
                 "theme_hex_save", "theme_hex_cancel", "history_group_cycle", "history_group_action",
                 "history_group_metric", "history_group_name_save", "history_group_name_cancel",
                 "history_group_delete_confirm", "history_group_delete_cancel", "cards_candidate",
                 "cards_remove",
+                "settings_field", "settings_adjust", "settings_save", "settings_cancel",
+                "event_history", "event_close",
             }
             if hit and hit.action in overlay_actions:
                 self._activate_hit(hit)
@@ -1532,6 +2154,9 @@ class TUIApp:
         if hit and hit.action == "cards_card":
             self.last_click = None
             self.cards_selected_index = int(hit.payload)
+            keys = self.config.get("cards_keys", [])
+            if 0 <= self.cards_selected_index < len(keys):
+                self.selected_sensor = keys[self.cards_selected_index]
             self.drag = {
                 "axis": "cards_reorder",
                 "source_index": int(hit.payload),
@@ -1631,13 +2256,25 @@ class TUIApp:
             self.overlay_query = ""
         elif hit.action == "filter_apply":
             self.filter_text = self.overlay_query.strip()
-            self.tile_scroll["sensors"] = 0
             self.overlay = None
-            self._save()
+            self._catalog_changed()
+        elif hit.action == "settings_field":
+            self.settings_index = int(hit.payload)
+            self.settings_editing = False
+        elif hit.action == "settings_adjust":
+            self.settings_index, direction = hit.payload
+            self._adjust_setting(direction)
+        elif hit.action == "settings_save":
+            self._save_settings()
+        elif hit.action == "settings_cancel":
+            self.overlay = None
+            self.settings_draft = None
         elif hit.action == "watch_field":
             self.watch_form_field = int(hit.payload)
         elif hit.action == "watch_save":
             self._save_watch_form()
+        elif hit.action == "watch_direction":
+            self._toggle_watch_direction()
         elif hit.action == "watch_cancel":
             self.overlay = None
             self.watch_form = None
@@ -1652,15 +2289,14 @@ class TUIApp:
         elif hit.action == "theme_anchor":
             self.theme_anchor_index = int(hit.payload)
         elif hit.action == "theme_select":
-            if self.theme_editing:
-                self._message("Commit or cancel the palette preview before changing themes")
-                return
-            self.theme_name = str(hit.payload)
-            self.theme_custom = {}
-            self.theme_editing = False
-            self.theme_working = None
-            self._new_theme()
-            self._save()
+            self._select_theme(str(hit.payload))
+        elif hit.action == "event_open":
+            self._open_event_detail(int(hit.payload))
+        elif hit.action == "event_history":
+            self._open_event_history()
+        elif hit.action == "event_close":
+            self.overlay = None
+            self.event_detail = None
         elif hit.action == "theme_commit":
             self._dispatch("theme.commit")
         elif hit.action == "theme_cancel":
@@ -1670,6 +2306,9 @@ class TUIApp:
         self.reader.start()
         try:
             with TerminalSession(mouse=self.mouse_enabled) as terminal:
+                self._terminal_session = terminal
+                dirty = True
+                refresh_at = 0.0
                 while not self.quit_requested:
                     width, height = shutil.get_terminal_size((120, 40))
                     width = max(1, width)
@@ -1678,63 +2317,98 @@ class TUIApp:
                         sys.stdout.write("\x1b[2J")
                         self.previous_frame = None
                         self.previous_size = (width, height)
-                    records, status = self.store.snapshot()
-                    self._check_watches(records, status)
-                    canvas = Canvas(width, height, self.ascii_only)
-                    self.hits = []
-                    if width < 40 or height < 10:
-                        self._draw_resize_prompt(canvas, width, height)
-                    else:
-                        if self.config.get("chrome_hidden"):
-                            self.draw_y_offset = 0
-                            self._draw_compact_chrome(canvas, width)
-                            page_canvas = ShiftedCanvas(canvas, -2)
-                            self.draw_y_offset = -2
-                            page_height = height + 4
-                        else:
-                            self._draw_chrome(canvas, width, height, records, status)
-                            page_canvas = canvas
-                            self.draw_y_offset = 0
-                            page_height = height
-                        if self.view == "dashboard":
-                            self._draw_dashboard(page_canvas, width, page_height, records, status)
-                        elif self.view == "sensors":
-                            self._draw_sensors_page(page_canvas, width, page_height, records)
-                        elif self.view == "history":
-                            self._draw_history_page(page_canvas, width, page_height, records)
-                        elif self.view == "recent":
-                            self._draw_recent_page(page_canvas, width, page_height, records)
-                        elif self.view == "cards":
-                            self._draw_cards_page(page_canvas, width, page_height, records)
-                        elif self.view == "alerts":
-                            self._draw_alerts_page(page_canvas, width, page_height, records)
-                        elif self.view == "theme":
-                            self._draw_theme_page(page_canvas, width, page_height)
-                        elif self.view == "source":
-                            self._draw_source_page(page_canvas, width, page_height, records, status)
-                        else:
-                            self._draw_help_page(page_canvas, width, page_height)
-                        self.draw_y_offset = 0
-                        if not self.config.get("chrome_hidden"):
-                            self._draw_footer(canvas, width, height, records, status)
-                        if self.overlay:
-                            self._draw_overlay(canvas, width, height, records)
-                    output, self.previous_frame = canvas.render(self.theme, self.previous_frame)
-                    if output:
-                        sys.stdout.write(output)
-                        sys.stdout.flush()
-                    event = terminal.next_event(0.08)
+                        dirty = True
+                    if dirty or self._source_updated.is_set() or time.monotonic() >= refresh_at:
+                        # Clear before reading. An update arriving during the
+                        # snapshot/draw stays set for the next frame.
+                        self._source_updated.clear()
+                        frame_started = time.monotonic()
+                        records, status = self.store.snapshot()
+                        self._check_watches(records, status)
+                        self._render_frame(width, height, records, status)
+                        dirty = False
+                        now = time.monotonic()
+                        refresh_at = now + self._refresh_delay(status)
+                        if self.status_message and self.status_deadline > frame_started:
+                            refresh_at = min(refresh_at, max(now + 0.001, self.status_deadline))
+                    event = terminal.next_event(min(0.08, max(0.0, refresh_at - time.monotonic())))
                     if event:
                         self._handle_event(event)
+                        dirty = True
         except KeyboardInterrupt:
             self.quit_requested = True
         finally:
+            self._terminal_session = None
             self.reader.stop()
             if self.theme_editing:
                 self._dispatch("theme.cancel")
             if not self.config_error:
                 self._save()
         return 0
+
+    def _refresh_delay(self, status: SourceStatus) -> float:
+        """Refresh clocks without rebuilding static canvases on every key poll."""
+        delay = 1.0
+        moving_replay = (self.store.source_mode == "replay" and not getattr(self.reader, "finished", False)
+                         and not getattr(self.reader, "paused", False))
+        moving_history = (self.config.get("history_x_axis") == "time"
+                          and self.view in {"dashboard", "history", "recent", "cards"}
+                          and (self.store.source_mode != "replay" or moving_replay))
+        if moving_history or (moving_replay and self.view == "source"):
+            delay = 0.25
+        if status.state in {"connected", "demo", "replay"} and (self.store.source_mode != "replay" or moving_replay):
+            age = self.store.source_age()
+            if age is not None:
+                until_stale = self.store.stale_after - age
+                if moving_replay:
+                    until_stale /= self.reader.speed
+                delay = min(delay, max(0.001, until_stale))
+        return max(0.001, delay)
+
+    def _render_frame(self, width: int, height: int, records: dict[str, SensorRecord], status: SourceStatus) -> None:
+        canvas = Canvas(width, height, self.ascii_only)
+        self.hits = []
+        if width < 40 or height < 10:
+            self._draw_resize_prompt(canvas, width, height)
+        else:
+            if self.config.get("chrome_hidden"):
+                self.draw_y_offset = 0
+                self._draw_compact_chrome(canvas, width, status)
+                page_canvas = ShiftedCanvas(canvas, -2)
+                self.draw_y_offset = -2
+                page_height = height + 4
+            else:
+                self._draw_chrome(canvas, width, height, records, status)
+                page_canvas = canvas
+                self.draw_y_offset = 0
+                page_height = height
+            if self.view == "dashboard":
+                self._draw_dashboard(page_canvas, width, page_height, records, status)
+            elif self.view == "sensors":
+                self._draw_sensors_page(page_canvas, width, page_height, records)
+            elif self.view == "history":
+                self._draw_history_page(page_canvas, width, page_height, records)
+            elif self.view == "recent":
+                self._draw_recent_page(page_canvas, width, page_height, records)
+            elif self.view == "cards":
+                self._draw_cards_page(page_canvas, width, page_height, records)
+            elif self.view == "alerts":
+                self._draw_alerts_page(page_canvas, width, page_height, records)
+            elif self.view == "theme":
+                self._draw_theme_page(page_canvas, width, page_height)
+            elif self.view == "source":
+                self._draw_source_page(page_canvas, width, page_height, records, status)
+            else:
+                self._draw_help_page(page_canvas, width, page_height)
+            self.draw_y_offset = 0
+            if not self.config.get("chrome_hidden"):
+                self._draw_footer(canvas, width, height, records, status)
+            if self.overlay:
+                self._draw_overlay(canvas, width, height, records)
+        output, self.previous_frame = canvas.render(self.theme, self.previous_frame)
+        if output:
+            sys.stdout.write(output)
+            sys.stdout.flush()
 
     def _register(self, x: int, y: int, width: int, height: int, action: str, payload: Any = None) -> None:
         if width > 0 and height > 0:
@@ -1750,8 +2424,8 @@ class TUIApp:
         canvas.put(1, 0, hide_label, "text.inverse", "accent.primary", True)
         self._register(1, 0, len(hide_label), 1, "command", "ui.toggle_chrome")
         title = "HWiNFOterm"
-        marker = "  SIMULATED DATA" if self.demo else "  HWiNFO SM2"
-        if width >= 60 and not self.demo:
+        marker = f"  REPLAY · {self._replay_phase().upper()}" if self.store.source_mode == "replay" else "  SIMULATED DATA" if self.demo else "  HWiNFO SM2"
+        if width >= 60 and self.store.source_mode == "live":
             marker = "  WINDOWS TERMINAL · HWiNFO SM2"
         title_x = 7
         canvas.put(title_x, 0, title, "accent.primary", "surface.base", True)
@@ -1781,24 +2455,46 @@ class TUIApp:
             self._register(x, 1, len(text), 1, "command", command)
             x += len(text) + 1
         cmd_label = "[C]" if width < 112 else "[ Commands · Ctrl+P ]"
-        cmd_x = max(x + 1, width - len(cmd_label) - 2)
+        cmd_x = max(1, width - len(cmd_label) - 1)
         canvas.put(cmd_x, 1, cmd_label, "accent.secondary", "surface.base", True)
         self._register(cmd_x, 1, len(cmd_label), 1, "command", "command_palette.open")
 
-        state_colour = "status.success" if status.state in {"connected", "demo"} else "status.warning" if status.state in {"stale", "connecting"} else "status.error"
+        state_colour = "accent.secondary" if status.state in {"replay", "replay_complete"} else "status.success" if status.state in {"connected", "demo"} else "status.warning" if status.state in {"stale", "connecting"} else "status.error"
         sensor_count = len(records)
         age = "—"
-        if status.last_change is not None:
-            age = f"{max(0.0, time.time() - status.last_change):.1f}s ago"
+        source_age = self.store.source_age()
+        if source_age is not None:
+            age = f"{source_age:.1f}s ago"
         source_text = f"{status.state.upper()}  ·  {sensor_count} readings  ·  last change {age}  ·  {status.message}"
         canvas.fill(0, 2, width, " ", "text.secondary", "surface.raised")
         canvas.put(1, 2, source_text, state_colour, "surface.raised", status.state in {"stale", "unavailable"})
 
-    def _draw_compact_chrome(self, canvas: Canvas, width: int) -> None:
+    def _replay_phase(self) -> str:
+        if getattr(self.reader, "finished", False):
+            return "Ended"
+        return "Paused" if getattr(self.reader, "paused", False) else "Playing"
+
+    def _draw_compact_chrome(self, canvas: Canvas, width: int, status: SourceStatus | None = None) -> None:
+        if status is None:
+            _, status = self.store.snapshot()
         label = "SHOW"
         canvas.fill(0, 0, width, " ", "text.secondary", "surface.raised")
         canvas.put(1, 0, label, "text.inverse", "accent.primary", True)
         self._register(1, 0, len(label), 1, "command", "ui.toggle_chrome")
+        marker = "REPLAY" if self.store.source_mode == "replay" else "DEMO" if self.store.source_mode == "demo" else "SM2"
+        if self.store.source_mode == "replay" and self._replay_phase() != "Playing":
+            marker += " " + self._replay_phase().upper()
+        if status.state in {"connecting", "stale", "unavailable"}:
+            marker += " " + {"connecting": "WAIT", "stale": "STALE", "unavailable": "OFFLINE"}[status.state]
+        elif self.store.source_mode == "live":
+            marker += " LIVE"
+        message_x = 7
+        role = "status.error" if status.state == "unavailable" else "status.warning" if status.state in {"connecting", "stale"} else "accent.secondary"
+        canvas.put(message_x, 0, marker, role, "surface.raised", True)
+        message_x += len(marker) + 2
+        message = self.save_error or (self.status_message if time.monotonic() < self.status_deadline else "")
+        if message:
+            canvas.put(message_x, 0, message, "status.warning" if self.save_error else "text.secondary", "surface.raised", max_width=width - message_x - 1)
 
     def _draw_footer(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord], status: SourceStatus) -> None:
         if height < 2:
@@ -1806,13 +2502,15 @@ class TUIApp:
         status_y = height - 2
         hint_y = height - 1
         canvas.fill(0, status_y, width, " ", "text.secondary", "surface.raised")
-        if time.monotonic() < self.status_deadline and self.status_message:
+        if self.save_error:
+            footer, role = self.save_error, "status.warning"
+        elif time.monotonic() < self.status_deadline and self.status_message:
             footer = self.status_message
             role = "status.warning" if "could not" in footer.lower() or "error" in footer.lower() else "accent.primary"
         elif self.config_error:
             footer, role = self.config_error, "status.warning"
         else:
-            footer = "Read-only HWiNFO reader" if not self.demo else "Synthetic demo values · never presented as hardware readings"
+            footer = f"REPLAY {self._replay_phase().upper()} · recorded values · watches disabled" if self.store.source_mode == "replay" else "Read-only HWiNFO reader" if not self.demo else "Synthetic demo values · never presented as hardware readings"
             role = "text.secondary"
         canvas.put(1, status_y, footer, role, "surface.raised", role != "text.secondary")
 
@@ -1825,16 +2523,17 @@ class TUIApp:
         elif self.view == "recent":
             hints = "←→ group   ↑↓ select metric   [ ] columns   G manage groups   wheel scroll   Q quit"
         elif self.view == "cards":
-            hints = "Click card to edit   drag to reorder   ↑↓ select   [ ] columns   ,/. height   ; style   A averages"
+            hints = "N add   Enter assign   Del remove   Ctrl+↑/↓ move   [ ] columns   ,/. height   ; style   A averages"
         elif self.view == "alerts":
-            hints = "↑↓ select watch   W add   X remove   1 dashboard   Ctrl+P commands   Q quit"
+            hints = ("↑↓ select event   Enter details   Home/End   Tab watches   Q quit" if self.alerts_show_events
+                     else "↑↓ select watch   W add   Enter edit   Space pause   X remove   Tab events   Q quit")
         elif self.view == "theme":
             hints = "← → select   ↑ ↓ hue   A/X add/remove   H hex   Enter commit   Esc cancel   Ctrl+P commands" if self.theme_editing else "T next theme   E palette composer   Ctrl+P commands   Q quit"
         elif self.view == "source":
-            hints = "1 dashboard   2 sensors   3 history   7 recent   8 cards   4 alerts   5 themes   Ctrl+P commands   Q quit"
+            hints = "↑↓ / PgUp/PgDn scroll   Home/End   Ctrl+R retry   F3 settings   Ctrl+P commands   Q quit"
         else:
             hints = "1–8 navigate   ? help   Ctrl+P commands   Q quit"
-        hints += "   F2 hide/show header"
+        hints += "   F2 header   F3 settings"
         canvas.fill(0, hint_y, width, " ", "text.secondary", "surface.base")
         canvas.put(1, hint_y, hints, "text.secondary", "surface.base", max_width=width - 2)
 
@@ -1940,33 +2639,75 @@ class TUIApp:
     @staticmethod
     def _category(record: SensorRecord) -> str:
         text = f"{record.reading.sensor} {record.reading.label}".lower()
-        if any(word in text for word in ("cpu", "processor", "core", "package")):
-            return "CPU"
+        # Device names outrank generic terms such as "Core" and "Memory".
         if any(word in text for word in ("gpu", "graphics", "video card", "radeon", "geforce")):
             return "GPU"
+        if record.reading.kind == "fan" or any(word in text for word in ("fan", "pump", "cooler")):
+            return "Cooling"
+        if any(word in text for word in ("cpu", "processor", "core", "package")):
+            return "CPU"
         if any(word in text for word in ("memory", "ram", "dimm")):
             return "Memory"
         if any(word in text for word in ("drive", "disk", "ssd", "nvme", "storage")):
             return "Storage"
-        if any(word in text for word in ("fan", "pump", "cooler")) or record.reading.kind == "fan":
-            return "Cooling"
         if any(word in text for word in ("network", "ethernet", "wifi", "wi-fi")):
             return "Network"
         return "Other"
 
     def _ordered_records(self, records: dict[str, SensorRecord]) -> list[SensorRecord]:
-        pinned = self.config.get("pinned", [])
+        pinned = set(self.config.get("pinned", []))
         priority = {name: index for index, name in enumerate(("CPU", "GPU", "Memory", "Storage", "Cooling", "Network", "Other"))}
-        rows = list(records.values())
-        if self.filter_text:
-            needle = self.filter_text.casefold()
-            rows = [row for row in rows if needle in row.reading.sensor.casefold() or needle in row.reading.label.casefold() or needle in row.reading.unit.casefold()]
-        return sorted(rows, key=lambda row: (0 if row.reading.key in pinned else 1, priority[self._category(row)], row.reading.sensor.casefold(), row.reading.label.casefold()))
+        terms = compile_query(self.filter_text)
+        rows = [row for row in records.values() if matches_reading(row.reading, terms)]
+        kind = self.config.get("sensor_kind", "all")
+        if kind != "all":
+            rows = [row for row in rows if row.reading.kind == kind]
+        if self.config.get("sensor_pinned_only"):
+            rows = [row for row in rows if row.reading.key in pinned]
+        quality = self.config.get("sensor_quality", "all")
+        if quality != "all":
+            rows = [row for row in rows if (self.store.quality(row) in {"good", "historical"}) == (quality == "available")]
+
+        def order(row: SensorRecord) -> tuple[Any, ...]:
+            reading = row.reading
+            tail = (reading.sensor.casefold(), reading.label.casefold(), reading.key)
+            mode = self.config.get("sensor_sort", "category")
+            if mode == "sensor":
+                return tail
+            if mode == "label":
+                return (reading.label.casefold(), reading.sensor.casefold(), reading.key)
+            if mode == "value":
+                valid = row.value is not None and math.isfinite(row.value) and self.store.quality(row) in {"good", "historical"}
+                # Different physical units are never compared numerically.
+                return (reading.unit.casefold(), not valid, -row.value if valid else 0.0, *tail)
+            return (reading.key not in pinned, priority[self._category(row)], *tail)
+
+        return sorted(rows, key=order)
+
+    def _catalog_changed(self) -> None:
+        records, _ = self.store.snapshot()
+        rows = self._ordered_records(records)
+        if self.selected_sensor not in {row.reading.key for row in rows}:
+            self.selected_sensor = rows[0].reading.key if rows else None
+        self.tile_scroll["sensors"] = 0
+        self._selection_scroll_pending.add("sensors")
+        self._save()
+        self._message(f"Catalog: {len(rows)} readings · {self._catalog_filter_summary()}")
+
+    def _catalog_filter_summary(self) -> str:
+        parts = [self.filter_text] if self.filter_text else []
+        if self.config.get("sensor_kind", "all") != "all":
+            parts.append(f"type {self.config['sensor_kind']}")
+        if self.config.get("sensor_quality", "all") != "all":
+            parts.append(self.config["sensor_quality"])
+        if self.config.get("sensor_pinned_only"):
+            parts.append("pinned only")
+        return " · ".join(parts) if parts else "all readings"
 
     def _featured_records(self, records: dict[str, SensorRecord]) -> list[SensorRecord]:
-        pinned = [records[key] for key in self.config.get("pinned", []) if key in records]
+        pinned = [self._card_record(records, key) for key in self.config.get("pinned", [])]
         if pinned:
-            return pinned[:8]
+            return pinned
         excluded = set(self.config.get("excluded_metrics", []))
         rows = [record for key, record in records.items() if key not in excluded]
         selected: list[SensorRecord] = []
@@ -1991,7 +2732,9 @@ class TUIApp:
     def _format_value(self, value: float | None, unit: str = "") -> str:
         if value is None or not math.isfinite(value):
             return "—"
-        if abs(value) >= 10_000 and unit not in {"RPM", "MHz", "kHz"}:
+        if abs(value) >= 1_000_000_000 or 0 < abs(value) < 0.01:
+            body = f"{value:.3g}"
+        elif abs(value) >= 10_000 and unit not in {"RPM", "MHz", "kHz"}:
             body = f"{value / 1000:.1f}k"
         elif abs(value) >= 1000:
             body = f"{value:,.0f}"
@@ -2003,14 +2746,17 @@ class TUIApp:
 
     def _current_value(self, record: SensorRecord) -> str:
         quality = self.store.quality(record)
-        if quality == "good":
+        if quality in {"good", "historical"}:
             return self._format_value(record.value, record.reading.unit)
         # This remains visible when the source/status header is hidden or when
         # monochrome rendering cannot distinguish a warning colour.
         return {"stale": "STALE", "unavailable": "OFFLINE"}.get(quality, "—")
 
     def _value_role(self, record: SensorRecord, now: float | None = None) -> str:
-        if self.store.quality(record, now) != "good":
+        quality = self.store.quality(record, now)
+        if quality == "historical":
+            return "accent.secondary"
+        if quality != "good":
             return "status.warning"
         value = record.value
         if value is not None and record.reading.kind == "temperature" and value >= 85:
@@ -2035,32 +2781,36 @@ class TUIApp:
         labels_in_bar = bool(self.config.get("metric_bar_labels", False))
         row_height = 1 if labels_in_bar else (2 if height >= 6 else 1)
         count = min(len(featured), max(1, height // row_height))
-        for index, record in enumerate(featured[:count]):
+        selected_index = next((index for index, record in enumerate(featured) if record.reading.key == self.selected_sensor), None)
+        offset = self._list_offset("metrics", len(featured), count, selected_index)
+        for index, record in enumerate(featured[offset:offset + count]):
             row_y = y + index * row_height
+            selected = record.reading.key == self.selected_sensor
+            selection_marker = ("> " if self.ascii_only else "› ") if selected else ""
             value = self._current_value(record)
             role = self._value_role(record, now)
             self._register(x, row_y, width, row_height, "metric_select", record.reading.key)
             if labels_in_bar:
                 bar_width = width
-                fraction = max(0.0, min(1.0, (record.value or 0.0) / 100.0)) if self.store.quality(record, now) == "good" else 0.0
+                fraction = max(0.0, min(1.0, (record.value or 0.0) / 100.0)) if self.store.quality(record, now) in {"good", "historical"} else 0.0
                 completed = min(bar_width, round(fraction * bar_width))
                 self._draw_metric_bar(canvas, x, row_y, bar_width, completed)
                 value_cells = min(bar_width, sum(cell_width(char) for char in value))
                 gap = 1 if value_cells < bar_width else 0
                 label_cells = max(0, bar_width - value_cells - gap)
                 if label_cells:
-                    self._put_bar_text(canvas, x, row_y, record.reading.label, label_cells, x, bar_width, completed)
+                    self._put_bar_text(canvas, x, row_y, selection_marker + record.reading.label, label_cells, x, bar_width, completed)
                 value_x = x + max(0, bar_width - value_cells)
                 self._put_bar_text(canvas, value_x, row_y, value, value_cells, x, bar_width, completed)
                 continue
             pinned = "◆ " if record.reading.key in self.config.get("pinned", []) else ""
-            name = f"{pinned}{record.reading.label}"
+            name = f"{selection_marker}{pinned}{record.reading.label}"
             value_width = min(width // 2, len(value))
             label_width = max(1, width - value_width - 2)
             canvas.put(x, row_y, name, "text.primary", "surface.tile", max_width=label_width)
             canvas.put(x + label_width + 1, row_y, value, role, "surface.tile", True, max_width=value_width)
             if row_height == 2:
-                fraction = max(0.0, min(1.0, (record.value or 0.0) / 100.0)) if self.store.quality(record, now) == "good" else 0.0
+                fraction = max(0.0, min(1.0, (record.value or 0.0) / 100.0)) if self.store.quality(record, now) in {"good", "historical"} else 0.0
                 bar_width = max(1, width - 2)
                 completed = min(bar_width, round(fraction * bar_width))
                 self._draw_metric_bar(canvas, x, row_y + 1, bar_width, completed)
@@ -2120,7 +2870,7 @@ class TUIApp:
             start = y + 1
             count = max(0, height - 1)
         else:
-            header = f"{len(ordered)} readings   {len(pinned)} pinned   Filter: {self.filter_text or '—'}   / to edit"
+            header = f"{len(ordered)}/{len(records)} readings · {self._catalog_filter_summary()} · / search · Ctrl+L clear"
             canvas.put(x, y, header, "text.secondary", "surface.base", max_width=width)
             start = y + 2
             canvas.put(x, y + 1, "PIN  READING".ljust(max(12, int(width * .48))) + "SENSOR".ljust(max(8, int(width * .23))) + "VALUE / UNIT       STATE", "accent.secondary", "surface.base", True, max_width=width)
@@ -2160,18 +2910,33 @@ class TUIApp:
                 vx = x + label_w
             canvas.put(vx, row_y, value_text, role, row_bg, True, max_width=max(1, width - (vx - x) - (8 if not mini else 0)))
             if not mini and width > 48:
-                canvas.put(x + width - 7, row_y, state.upper(), "status.success" if state == "good" else "status.warning", row_bg)
+                state_label = "REPLAY" if state == "historical" else state.upper()
+                canvas.put(x + width - 7, row_y, state_label, "accent.secondary" if state == "historical" else "status.success" if state == "good" else "status.warning", row_bg, max_width=7)
             self._register(x, row_y, width, 1, "sensor_select", record.reading.key)
         if not ordered:
-            text = "No matching sensors" if self.filter_text else "Waiting for HWiNFO shared memory…"
+            text = "No matching sensors · Ctrl+L clears filters" if records else "Waiting for HWiNFO shared memory…"
             canvas.put(x, start, text, "text.disabled", "surface.tile" if mini else "surface.base", max_width=width)
 
-    def _history_columns(self, samples: list[tuple[float, float]], width: int) -> list[tuple[int, float, float, float]]:
-        """Show one sample per column, advancing right until the oldest falls off."""
-        if width < 1 or not samples:
-            return []
-        visible = samples[-width:]
-        return [(index, value, value, value) for index, (_, value) in enumerate(visible)]
+    def _history_axis_label(self) -> str:
+        if self.config.get("history_x_axis") != "time":
+            return "Samples"
+        seconds = self.config.get("history_chart_seconds", 60)
+        duration = f"{seconds / 3600:g}h" if seconds >= 3600 else f"{seconds / 60:g}m" if seconds >= 60 else f"{seconds:g}s"
+        return f"Time {duration}"
+
+    def _zoom_history_time(self, direction: int) -> None:
+        seconds = self.config.get("history_chart_seconds", 60)
+        choices = [value for value in HISTORY_TIME_WINDOWS if value < seconds] if direction < 0 else [value for value in HISTORY_TIME_WINDOWS if value > seconds]
+        if choices:
+            self.config["history_chart_seconds"] = choices[-1] if direction < 0 else choices[0]
+        self.config["history_x_axis"] = "time"
+        self._save()
+        self._message(f"History X axis: {self._history_axis_label()} · {{ / }} zoom · Z samples")
+
+    def _history_columns(self, samples: list[tuple[float, float]], width: int) -> HistoryColumns:
+        if self.config.get("history_x_axis") == "time":
+            return time_columns(samples, width, self.config.get("history_chart_seconds", 60), self.store.observation_time(), self.store.stale_after)
+        return sample_columns(samples, width, self.store.stale_after)
 
     def _draw_sparkline(self, canvas: Canvas, x: int, y: int, width: int, samples: list[tuple[float, float]], height: int = 1, background: str = "surface.tile", style: str = "block", unit: str = "") -> None:
         if height > 1:
@@ -2182,11 +2947,15 @@ class TUIApp:
             return
         low, high = self._history_axis_range(columns, unit)
         blocks = "._:-=+*#" if self.ascii_only else "▁▂▃▄▅▆▇█"
-        for index, _, _, value in columns:
-            fraction = 0.5 if high == low else (value - low) / (high - low)
+        for index, minimum, maximum, value in columns:
+            if minimum != maximum:
+                value = maximum if abs(maximum) >= abs(minimum) else minimum
+            fraction = chart_fraction(value, low, high)
             level = min(len(blocks) - 1, max(0, round(fraction * (len(blocks) - 1))))
             glyph = blocks[level] if style == "block" else ("|" if self.ascii_only else "│") if style == "stem" else ("*" if self.ascii_only else "●")
             canvas.put(x + index, y, glyph, self._history_colour(value, low, high), background)
+        for index in columns.gaps:
+            canvas.put(x + index, y, "!", "status.warning", background, True)
 
     def _history_axis_range(self, columns: list[tuple[int, float, float, float]], unit: str) -> tuple[float, float]:
         low = min(column[1] for column in columns)
@@ -2196,7 +2965,9 @@ class TUIApp:
         return low, high
 
     def _history_colour(self, value: float, low: float, high: float) -> str:
-        fraction = 0.5 if high == low else min(1.0, max(0.0, (value - low) / (high - low)))
+        fraction = chart_fraction(value, low, high)
+        if not self.theme.lut:
+            return "accent.primary"
         index = round(fraction * (len(self.theme.lut) - 1))
         return self.theme.lut[min(len(self.theme.lut) - 1, max(0, index))]
 
@@ -2267,30 +3038,23 @@ class TUIApp:
         self.config["cards_column_widths"] = [float(max(0, width - 24)) for width in widths]
 
     def _rolling_average(self, samples: list[tuple[float, float]], seconds: float) -> float | None:
-        if not samples:
-            return None
-        latest = samples[-1][0]
-        cutoff = latest - seconds
-        if samples[0][0] > cutoff:
-            return None
-        values = [value for timestamp, value in samples if timestamp >= cutoff]
-        return statistics.fmean(values) if values else None
+        now = self.store.observation_time()
+        return time_weighted_average(samples, now - seconds, now, self.store.stale_after)
 
     def _history_stats_values(self, record: SensorRecord, samples: list[tuple[float, float]], chart_width: int) -> list[tuple[str, str]]:
         columns = self._history_columns(samples, max(1, chart_width))
-        if not columns:
-            return []
-        _, axis_peak = self._history_axis_range(columns, record.reading.unit)
+        axis_peak = self._history_axis_range(columns, record.reading.unit)[1] if columns else None
         recorded_max = record.reading.maximum
         if recorded_max is None or not math.isfinite(recorded_max):
-            recorded_max = max(value for _, value in samples) if samples else axis_peak
+            recorded_max = max(value for _, value in samples) if samples else None
         result = [
             ("Y peak", self._format_value(axis_peak, record.reading.unit)),
             ("Rec max", self._format_value(recorded_max, record.reading.unit)),
         ]
         if self.config.get("history_show_averages"):
+            continuous = self.store.continuous_history_for(record.reading.key)
             for label, seconds in (("Avg 1m", 60.0), ("Avg 5m", 300.0)):
-                average = self._rolling_average(samples, seconds)
+                average = self._rolling_average(continuous, seconds)
                 result.append((label, self._format_value(average, record.reading.unit) if average is not None else "—"))
         return result
 
@@ -2375,14 +3139,17 @@ class TUIApp:
         bottom = y + height - 1
 
         def row_for(value: float) -> int:
-            fraction = 0.5 if high == low else min(1.0, max(0.0, (value - low) / (high - low)))
+            fraction = chart_fraction(value, low, high)
             return bottom - round(fraction * (height - 1))
 
-        for index, _, _, value in columns:
+        for index, minimum, maximum, value in columns:
             colour = self._history_colour(value, low, high)
             point_y = row_for(value)
+            if minimum != maximum:
+                for row_y in range(row_for(maximum), row_for(minimum) + 1):
+                    canvas.put(x + index, row_y, stem, "text.secondary", background)
             if style == "block":
-                fraction = 0.5 if high == low else min(1.0, max(0.0, (value - low) / (high - low)))
+                fraction = chart_fraction(value, low, high)
                 eighths = min(height * 8, max(1, round(fraction * height * 8)))
                 full_cells, partial_eighths = divmod(eighths, 8)
                 full_glyph = "#" if self.ascii_only else "█"
@@ -2398,9 +3165,11 @@ class TUIApp:
                 canvas.put(x + index, point_y, point, colour, background, True)
             else:
                 canvas.put(x + index, point_y, point, colour, background, True)
+        for index in columns.gaps:
+            canvas.put(x + index, bottom, "!", "status.warning", background, True)
 
     def _history_values(self, key: str) -> list[tuple[float, float]]:
-        return self.store.history_for(key)
+        return HistorySamples(self.store.history_segments_for(key))
 
     def _initialize_recent_history(self, records: dict[str, SensorRecord]) -> None:
         keys = self.config.setdefault("history_keys", [])
@@ -2413,7 +3182,6 @@ class TUIApp:
             self.selected_sensor = initial.reading.key
         if initial.reading.key not in keys:
             keys.insert(0, initial.reading.key)
-        del keys[8:]
         self.config["history_initialized"] = True
         self._save()
 
@@ -2439,16 +3207,11 @@ class TUIApp:
 
     def _card_candidates(self, records: dict[str, SensorRecord]) -> list[SensorRecord]:
         query = self.overlay_query.casefold().strip()
+        terms = compile_query(query)
         matches: list[tuple[int, str, SensorRecord]] = []
         for record in records.values():
             reading = record.reading
-            searchable = " ".join((
-                str(getattr(reading, "label", "")),
-                str(getattr(reading, "sensor", "")),
-                str(getattr(reading, "unit", "")),
-                str(getattr(reading, "key", "")),
-            )).casefold()
-            if query and query not in searchable:
+            if not matches_reading(reading, terms):
                 continue
             label = str(getattr(reading, "label", ""))
             priority = 0 if query and label.casefold().startswith(query) else 1
@@ -2469,6 +3232,8 @@ class TUIApp:
             keys[index] = key
             self.cards_selected_index = index
         self.config["cards_initialized"] = True
+        self.selected_sensor = key
+        self._selection_scroll_pending.add("cards")
         self.overlay = None
         self.overlay_query = ""
         self._save()
@@ -2481,17 +3246,68 @@ class TUIApp:
         if 0 <= index < len(keys):
             removed = keys.pop(index)
             self.cards_selected_index = min(index, len(keys) - 1) if keys else None
+            if self.cards_selected_index is not None:
+                self.selected_sensor = keys[self.cards_selected_index]
+            self._selection_scroll_pending.add("cards")
             self.overlay = None
             self._save()
             records, _ = self.store.snapshot()
             label = records[removed].reading.label if removed in records else removed
             self._message(f"Removed {label} from Cards")
 
+    def _reorder_card(self, source: int, target: int) -> None:
+        keys = self.config.setdefault("cards_keys", [])
+        if not (0 <= source < len(keys) and 0 <= target < len(keys)) or source == target:
+            return
+        key = keys.pop(source)
+        keys.insert(target, key)
+        self.cards_selected_index = target
+        self.selected_sensor = key
+        self._selection_scroll_pending.add("cards")
+        self._save()
+        self._message("Card order updated")
+
+    @staticmethod
+    def _card_record(records: dict[str, SensorRecord], key: str) -> SensorRecord:
+        """Keep saved slots operable while their provider reading is absent."""
+        if key in records:
+            return records[key]
+        reading = Reading(
+            key=key, sensor_id=0, sensor_instance=0, reading_id=0,
+            sensor="Unavailable sensor", label=key, unit="", kind="unknown",
+            value=None, minimum=None, maximum=None, average=None,
+        )
+        return SensorRecord(reading=reading, value=None, observed_at=0.0)
+
+    def _card_height(self, key: str, width: int) -> int:
+        stats_rows = (4 if self.config.get("history_show_averages") else 2) if self._metric_history_stats_width(key, width) else 0
+        return max(6, max(self._history_chart_rows(key), stats_rows) + 4)
+
+    def _grid_offset(self, target: str, keys: list[str], columns: int, widths: list[int], height: int, selected: int | None) -> int:
+        """Reveal keyboard selections in variable-height column stacks."""
+        rows = math.ceil(len(keys) / columns)
+        offset = min(max(0, rows - 1), max(0, self.tile_scroll.get(target, 0)))
+        if target in self._selection_scroll_pending:
+            self._selection_scroll_pending.discard(target)
+            if selected is not None and 0 <= selected < len(keys):
+                row, column = divmod(selected, columns)
+                offset = min(offset, row)
+                selected_height = min(height, self._card_height(keys[selected], widths[column]))
+                preceding_height = sum(
+                    self._card_height(keys[index], widths[column])
+                    for index in range(offset * columns + column, selected, columns)
+                )
+                while offset < row and preceding_height + selected_height > height:
+                    preceding_height -= self._card_height(keys[offset * columns + column], widths[column])
+                    offset += 1
+        self.tile_scroll[target] = offset
+        return offset
+
     def _draw_history_graph(self, canvas: Canvas, x: int, y: int, width: int, height: int, records: dict[str, SensorRecord], mini: bool = False) -> None:
         if mini:
             self._initialize_recent_history(records)
             keys = self.config.setdefault("history_keys", [])
-            history_records = [records[key] for key in keys if key in records]
+            history_records = [self._card_record(records, key) for key in keys]
             if not history_records:
                 message = "Double-click a live metric to add it here" if records else "History appears after the first HWiNFO update."
                 canvas.put(x, y, message, "text.secondary", "surface.tile", max_width=width)
@@ -2501,7 +3317,9 @@ class TUIApp:
             selected_record = next((record for record in history_records if record.reading.key == self.selected_sensor), history_records[0])
             panel_width = self._history_stats_width(width)
             chart_width = max(1, width - panel_width - (1 if panel_width else 0))
-            offset = min(max(0, len(history_records) - 1), max(0, self.tile_scroll.get("history", 0)))
+            item_heights = [1 + min(self._history_chart_rows(record.reading.key), max(0, height - 1)) for record in history_records]
+            selected_index = keys.index(self.selected_sensor) if self.selected_sensor in keys else None
+            offset = self._stack_offset("history", item_heights, height, selected_index)
             row_y = y
             for record in history_records[offset:]:
                 chart_rows = min(self._history_chart_rows(record.reading.key), max(0, height - 1))
@@ -2517,7 +3335,8 @@ class TUIApp:
                 current = self._current_value(record)
                 current_width = min(chart_width, sum(cell_width(char) for char in current))
                 label_width = max(0, chart_width - current_width - (1 if current_width < chart_width else 0))
-                canvas.put(x, row_y, record.reading.label, "text.primary", "surface.tile", max_width=label_width)
+                label = ("> " if self.ascii_only else "› ") + record.reading.label if record.reading.key == self.selected_sensor else record.reading.label
+                canvas.put(x, row_y, label, "text.primary", "surface.tile", max_width=label_width)
                 current_x = x + max(0, chart_width - current_width)
                 canvas.put(current_x, row_y, current, self._value_role(record), "surface.tile", True, max_width=current_width)
                 self._register(x, row_y, chart_width, item_height, "history_select", record.reading.key)
@@ -2548,7 +3367,7 @@ class TUIApp:
                     header=selected_record.reading.label,
                 )
             return
-        record = records.get(self.selected_sensor) if self.selected_sensor else None
+        record = self._card_record(records, self.selected_sensor) if self.selected_sensor else None
         if record is None and records:
             featured = self._featured_records(records)
             record = featured[0] if featured else next(iter(records.values()))
@@ -2564,8 +3383,8 @@ class TUIApp:
             canvas.put(x, y + 3, "Waiting for samples…", "text.secondary", "surface.base", max_width=width)
             return
         low, high = min(nums), max(nums)
-        mean = statistics.fmean(nums)
-        summary = f"Min {self._format_value(low, record.reading.unit)}   Avg {self._format_value(mean, record.reading.unit)}   Max {self._format_value(high, record.reading.unit)}   Samples {len(nums)}"
+        mean = finite_mean(nums)
+        summary = f"Min {self._format_value(low, record.reading.unit)}   Sample avg {self._format_value(mean, record.reading.unit)}   Max {self._format_value(high, record.reading.unit)}   Samples {len(nums)}"
         canvas.put(x, y + 2, summary, "text.secondary", "surface.base", max_width=width)
         graph_y = y + 4
         if height > 5:
@@ -2574,7 +3393,7 @@ class TUIApp:
             panel_width = self._history_stats_width(inner_width)
             graph_width = max(1, inner_width - panel_width - (1 if panel_width else 0))
             chart_columns = self._history_columns(values, graph_width)
-            axis_low, axis_high = self._history_axis_range(chart_columns, record.reading.unit)
+            axis_range = self._history_axis_range(chart_columns, record.reading.unit) if chart_columns else None
             graph_height = max(1, height - 7)
             self._draw_history_chart(
                 canvas,
@@ -2597,9 +3416,13 @@ class TUIApp:
                     values,
                     graph_width,
                 )
-            canvas.put(x + 2, graph_y + height - 6, f"{axis_low:.2f}", "text.secondary", "surface.tile")
-            axis_high_label = f"{axis_high:.2f}"
-            canvas.put(x + 2 + max(0, graph_width - len(axis_high_label)), graph_y + height - 6, axis_high_label, "text.secondary", "surface.tile")
+            if axis_range is not None:
+                axis_low, axis_high = axis_range
+                canvas.put(x + 2, graph_y + height - 6, self._format_value(axis_low), "text.secondary", "surface.tile")
+                axis_high_label = self._format_value(axis_high)
+                canvas.put(x + 2 + max(0, graph_width - len(axis_high_label)), graph_y + height - 6, axis_high_label, "text.secondary", "surface.tile")
+            else:
+                canvas.put(x + 2, graph_y + 1, "No observations in this time window", "text.disabled", "surface.tile", max_width=graph_width)
 
     def _sparkline_for_height(self, values: list[float], width: int, height: int) -> list[str]:
         if not values or width < 1 or height < 1:
@@ -2612,7 +3435,7 @@ class TUIApp:
         rows = [" " * len(values) for _ in range(height)]
         mutable = [list(row) for row in rows]
         for index, value in enumerate(values):
-            level = min(height - 1, int((value - low) / (high - low) * (height - 1)))
+            level = min(height - 1, int(chart_fraction(value, low, high) * (height - 1)))
             row = height - level - 1
             mutable[row][index] = "*" if self.ascii_only else "•"
             for below in range(row + 1, height):
@@ -2620,12 +3443,15 @@ class TUIApp:
         return ["".join(row) for row in mutable]
 
     def _draw_watch_list(self, canvas: Canvas, x: int, y: int, width: int, height: int, records: dict[str, SensorRecord], mini: bool = False) -> None:
+        if width < 1 or height < 1:
+            return
         watches = self.config.get("watches", [])
         if not watches:
             canvas.put(x, y, "No threshold watches", "text.secondary", "surface.tile", max_width=width)
             if height > 1:
                 canvas.put(x, y + 1, "Select a sensor and press W to add one", "text.disabled", "surface.tile", max_width=width)
-        rows_for_watches = min(len(watches), max(0, height - (1 if mini else 3)))
+        reserve_events = 3 if not mini and height >= 7 and self.config.get("events") else 0
+        rows_for_watches = min(len(watches), max(0, height - reserve_events))
         rows_for_watches = min(rows_for_watches, max(0, canvas.height - 2 - y))
         offset = self._list_offset("alerts", len(watches), rows_for_watches, self.watch_index)
         for row_index, watch in enumerate(watches[offset : offset + rows_for_watches]):
@@ -2642,39 +3468,106 @@ class TUIApp:
             available = record is not None and self.store.quality(record) == "good"
             if not available:
                 state = "ACTIVE?" if active else "NO DATA"
-            text = f"{state:7} {watch.get('label', 'sensor')} ≥ {watch.get('above', '?')} / reset ≤ {watch.get('below', '?')}"
+            if record is not None and not self._watch_compatible(watch, record):
+                state = "CHANGED"
+            if not watch.get("enabled", True):
+                state = "PAUSED"
+            if self.store.source_mode == "replay":
+                state = "REPLAY"
+            if watch.get("direction") == "below":
+                threshold = f"≤ {watch.get('below', '?')} / reset ≥ {watch.get('above', '?')}"
+            else:
+                threshold = f"≥ {watch.get('above', '?')} / reset ≤ {watch.get('below', '?')}"
+            text = f"{state:7} {watch.get('label', 'sensor')} {threshold} {watch.get('unit', '')}".rstrip()
             if current is not None:
                 text += f"  {self._current_value(record)}"
-            role = "status.error" if active else "status.warning" if state in {"PENDING", "NO DATA"} else "status.success"
+            role = "text.disabled" if state in {"PAUSED", "REPLAY"} else "status.error" if active else "status.warning" if state in {"PENDING", "NO DATA", "CHANGED"} else "status.success"
             background = "state.selected" if index == self.watch_index and self.view == "alerts" else "surface.tile" if mini else "surface.base"
             canvas.put(x, row_y, text, role, background, active, max_width=width)
             self._register(x, row_y, width, 1, "watch_select", index)
         if not mini:
             events_y = y + max(3, rows_for_watches + 1)
-            canvas.put(x, events_y, "RECENT EVENTS", "accent.secondary", "surface.base", True)
+            if events_y + 1 >= y + height:
+                return
+            canvas.put(x, events_y, "RECENT EVENTS · Tab opens full history", "accent.secondary", "surface.base", True, max_width=width)
             for index, event in enumerate(self.config.get("events", [])[: max(0, height - (events_y - y) - 1)]):
                 at = str(event.get("time", ""))
                 if "T" in at:
                     at = at.split("T", 1)[1][:8]
                 state = str(event.get("state", "")).upper()
-                line = f"{at:8} {state:8} {event.get('label', '')}  {event.get('value', '')}"
+                value = self._format_value(event.get("value"), event.get("unit", ""))
+                line = f"{at:8} {state:8} {event.get('label', '')}  {value}"
                 canvas.put(x, events_y + index + 1, line, "status.warning" if state == "TRIGGERED" else "text.secondary", "surface.base", state == "TRIGGERED", max_width=width)
+                self._register(x, events_y + index + 1, width, 1, "event_open", index)
+
+    def _draw_event_list(self, canvas: Canvas, x: int, y: int, width: int, height: int) -> None:
+        events = self.config.get("events", [])
+        if not events:
+            canvas.put(x, y, "No recorded watch events", "text.secondary", "surface.base", max_width=width)
+            if height > 1:
+                canvas.put(x, y + 1, "Trigger and clear events appear here.", "text.disabled", "surface.base", max_width=width)
+            return
+        self.event_index = min(max(0, self.event_index), len(events) - 1)
+        capacity = max(1, height)
+        offset = self._list_offset("events", len(events), capacity, self.event_index)
+        value_width = max(6, min(18, width // 4))
+        label_width = max(1, width - value_width - 15)
+        for row, event in enumerate(events[offset:offset + capacity]):
+            index = offset + row
+            selected = index == self.event_index
+            background = "state.selected" if selected else "surface.base"
+            state = str(event.get("state", "")).upper()
+            short_state = "TRIG" if state == "TRIGGERED" else "CLR" if state == "CLEARED" else state[:4]
+            at = str(event.get("time", ""))
+            at = at.split("T", 1)[1][:8] if "T" in at else at[:8]
+            role = "status.warning" if state == "TRIGGERED" else "text.secondary"
+            canvas.fill(x, y + row, width, " ", "text.primary", background)
+            canvas.put(x, y + row, at, "text.secondary", background, max_width=8)
+            canvas.put(x + 9, y + row, short_state, role, background, selected, max_width=4)
+            canvas.put(x + 14, y + row, str(event.get("label", "")), "text.primary", background, selected, max_width=label_width)
+            value = self._format_value(event.get("value"), event.get("unit", ""))
+            canvas.put(x + width - value_width, y + row, value, role, background, selected, max_width=value_width)
+            self._register(x, y + row, width, 1, "event_open", index)
 
     def _draw_sensors_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord]) -> None:
         canvas.put(1, 3, "ALL HWiNFO READINGS", "accent.primary", "surface.base", True)
         self._register(1, 3, width - 2, 1, "command", "sensor.filter")
-        table_y = 4
+        sort_mode = self.config.get("sensor_sort", "category")
+        kind = self.config.get("sensor_kind", "all")
+        quality = self.config.get("sensor_quality", "all")
+        if width < 80:
+            sort_label = {"category": "Cat", "sensor": "Dev", "label": "Name", "value": "Val"}.get(sort_mode, "Cat")
+            kind_label = kind[:4]
+            quality_label = {"all": "All", "available": "OK", "problems": "Bad"}.get(quality, "All")
+        else:
+            sort_label = "value/unit" if sort_mode == "value" else sort_mode
+            kind_label = kind
+            quality_label = quality
+        controls = (
+            (f"[S {sort_label}]", "sensor.sort_next"),
+            (f"[K {kind_label}]", "sensor.kind_next"),
+            ("[O pins]" if self.config.get("sensor_pinned_only") else "[O all]", "sensor.pinned_only"),
+            (f"[L {quality_label}]", "sensor.quality_next"),
+        )
+        x = 1
+        for label, command in controls:
+            if x + len(label) > width - 1:
+                break
+            canvas.put(x, 4, label, "accent.secondary", "surface.base", True)
+            self._register(x, 4, len(label), 1, "command", command)
+            x += len(label) + 1
+        table_y = 5
         self._draw_sensor_table(canvas, 1, table_y, width - 2, height - table_y - 2, records, mini=False)
         ordered = self._ordered_records(records)
         if ordered and self.selected_sensor not in [record.reading.key for record in ordered]:
             self.selected_sensor = ordered[0].reading.key
 
     def _draw_history_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord]) -> None:
-        if records and self.selected_sensor not in records:
+        if records and not self.selected_sensor:
             featured = self._featured_records(records)
             self.selected_sensor = featured[0].reading.key if featured else next(iter(records))
         average_state = "on" if self.config.get("history_show_averages") else "off"
-        canvas.put(1, 3, f"LIVE HISTORY · SELECT A SENSOR WITH ↑ / ↓ · A averages {average_state}", "accent.primary", "surface.base", True)
+        canvas.put(1, 3, f"HISTORY · {self._history_axis_label()} · Z axis · {{/}} zoom · A averages {average_state}", "accent.primary", "surface.base", True, max_width=width - 2)
         self._register(1, 3, width - 2, 1, "command", "sensor.filter")
         self._draw_history_graph(canvas, 2, 5, width - 4, height - 8, records, mini=False)
 
@@ -2724,7 +3617,7 @@ class TUIApp:
         canvas.put(manage_x, 4, manage, "accent.secondary", "surface.raised", True)
         self._register(manage_x, 4, len(manage), 1, "command", "history.group_manage")
 
-        item_records = [records[key] for key in group_keys if key in records]
+        item_records = [self._card_record(records, key) for key in group_keys]
         if not item_records:
             if not self.config.get("history_keys"):
                 message = "Double-click a Live Metrics row to add it to Recent History."
@@ -2742,15 +3635,15 @@ class TUIApp:
             canvas.put(2, grid_top, "Resize the terminal to show Recent History cards.", "status.warning", "surface.base", max_width=width - 4)
             return
         total_rows = math.ceil(len(item_records) / columns)
-        scroll_row = min(max(0, total_rows - 1), max(0, self.tile_scroll.get("recent", 0)))
         column_widths = self._recent_column_widths(width, columns)
+        selected_index = group_keys.index(self.selected_sensor) if self.selected_sensor in group_keys else None
+        scroll_row = self._grid_offset("recent", group_keys, columns, column_widths, grid_height, selected_index)
         column_xs: list[int] = []
         column_x = 1
         for column_width in column_widths:
             column_xs.append(column_x)
             column_x += column_width + 1
 
-        average_rows = 4 if self.config.get("history_show_averages") else 2
         visible_card_count = 0
         for column, column_width in enumerate(column_widths):
             x = column_xs[column]
@@ -2758,8 +3651,7 @@ class TUIApp:
             column_records = item_records[column + scroll_row * columns :: columns]
             for record in column_records:
                 chart_rows = self._history_chart_rows(record.reading.key)
-                metric_stats_rows = average_rows if self._metric_history_stats_width(record.reading.key, column_width) else 0
-                card_height = max(6, max(chart_rows, metric_stats_rows) + 4)
+                card_height = self._card_height(record.reading.key, column_width)
                 remaining = grid_bottom - y
                 if remaining < 6:
                     break
@@ -2800,6 +3692,7 @@ class TUIApp:
             if self.cards_selected_index is None:
                 self.cards_selected_index = 0
             self.cards_selected_index = min(max(0, self.cards_selected_index), len(keys) - 1)
+            self.selected_sensor = keys[self.cards_selected_index]
         else:
             self.cards_selected_index = None
 
@@ -2827,9 +3720,9 @@ class TUIApp:
             selected_label = selected_record.reading.label if selected_record else selected_key or "none"
             selected_rows = self._history_chart_rows(selected_key) if selected_key else 1
             selected_style = self._history_chart_style(selected_key) if selected_key else "block"
-            canvas.put(2, 4, f"Click a card to choose a sensor · drag cards to reorder · {selected_label} · {selected_style.title()} {selected_rows}L · ,/. height ; style", "text.secondary", "surface.base", max_width=width - 4)
+            canvas.put(2, 4, f"N add · Enter assign · Del remove · Ctrl+↑/↓ move · {selected_label} · {selected_style.title()} {selected_rows}L", "text.secondary", "surface.base", max_width=width - 4)
 
-        item_cards = [(index, records[key]) for index, key in enumerate(keys) if key in records]
+        item_cards = [(index, self._card_record(records, key)) for index, key in enumerate(keys)]
         if not item_cards:
             message = "Add a card, then type to search the live HWiNFO sensor catalog." if not keys else "Waiting for the card's HWiNFO reading to return."
             canvas.put(2, 3 if chrome_hidden else 6, message, "text.secondary", "surface.base", max_width=width - 4)
@@ -2842,15 +3735,14 @@ class TUIApp:
             canvas.put(2, grid_top, "Resize the terminal to show Cards.", "status.warning", "surface.base", max_width=width - 4)
             return
         total_rows = math.ceil(len(item_cards) / columns)
-        scroll_row = min(max(0, total_rows - 1), max(0, self.tile_scroll.get("cards", 0)))
         column_widths = self._cards_column_widths(width, columns)
+        scroll_row = self._grid_offset("cards", keys, columns, column_widths, grid_height, self.cards_selected_index)
         column_xs: list[int] = []
         column_x = 1
         for column_width in column_widths:
             column_xs.append(column_x)
             column_x += column_width + 1
 
-        average_rows = 4 if self.config.get("history_show_averages") else 2
         visible_card_count = 0
         for column, column_width in enumerate(column_widths):
             x = column_xs[column]
@@ -2858,8 +3750,7 @@ class TUIApp:
             column_cards = item_cards[column + scroll_row * columns :: columns]
             for card_index, record in column_cards:
                 chart_rows = self._history_chart_rows(record.reading.key)
-                metric_stats_rows = average_rows if self._metric_history_stats_width(record.reading.key, column_width) else 0
-                card_height = max(6, max(chart_rows, metric_stats_rows) + 4)
+                card_height = self._card_height(record.reading.key, column_width)
                 remaining = grid_bottom - y
                 if remaining < 6:
                     break
@@ -2924,8 +3815,8 @@ class TUIApp:
         plot_width = max(1, inner_width - stats_width)
         available_plot_height = max(1, height - 4)
         plot_height = min(available_plot_height, max(1, chart_rows)) if chart_rows is not None else available_plot_height
-        if values:
-            chart_columns = self._history_columns(samples, plot_width)
+        chart_columns = self._history_columns(samples, plot_width)
+        if chart_columns:
             axis_low, axis_high = self._history_axis_range(chart_columns, record.reading.unit)
             self._draw_history_chart(
                 canvas,
@@ -2937,10 +3828,12 @@ class TUIApp:
                 style=self._history_chart_style(record.reading.key),
                 unit=record.reading.unit,
             )
-            footer = f"{len(values)} samples · Y {self._format_value(axis_low, record.reading.unit)}–{self._format_value(axis_high, record.reading.unit)}"
+            gap_label = " · ! gap" if chart_columns.gaps else ""
+            footer = f"{self._history_axis_label()}{gap_label} · Y {self._format_value(axis_low, record.reading.unit)}–{self._format_value(axis_high, record.reading.unit)}"
         else:
-            canvas.put(plot_x, plot_y, "Collecting samples…", "text.disabled", "surface.tile", max_width=plot_width)
-            footer = "No samples yet"
+            message = "No observations in window" if values else "Waiting for sensor…" if record.value is None else "Collecting samples…"
+            canvas.put(plot_x, plot_y, message, "text.disabled", "surface.tile", max_width=plot_width)
+            footer = f"{self._history_axis_label()} · {len(values)} retained samples" if values else "No samples yet"
         if stats_width:
             self._draw_history_stats_panel(
                 canvas,
@@ -2952,6 +3845,8 @@ class TUIApp:
                 samples,
                 plot_width,
             )
+        if self.store.source_mode == "replay":
+            footer = "REPLAY · " + footer
         canvas.put(x + 2, y + height - 2, footer, "text.disabled", "surface.tile", max_width=max(0, width - 4))
         self._register(x, y, width, height, selection_action, record.reading.key if selection_payload is None else selection_payload)
         if stats_width:
@@ -2976,11 +3871,26 @@ class TUIApp:
         self._register(x + width - 1, y + height - 1, 1, 1, "recent_card_resize", record.reading.key)
 
     def _draw_alerts_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord]) -> None:
-        canvas.put(1, 3, f"THRESHOLD WATCHES · {len(self.config.get('watches', []))} configured", "accent.primary", "surface.base", True)
-        add_label = "[ + add watch ]"
-        canvas.put(max(1, width - len(add_label) - 2), 3, add_label, "accent.secondary", "surface.base", True)
-        self._register(max(1, width - len(add_label) - 2), 3, len(add_label), 1, "command", "watch.add")
-        self._draw_watch_list(canvas, 2, 5, width - 4, height - 8, records, mini=False)
+        toggle = "[Tab Watches]" if self.alerts_show_events else "[Tab Events]"
+        toggle_x = width - len(toggle) - 2
+        title = f"WATCH EVENTS · {len(self.config.get('events', []))}" if self.alerts_show_events else f"THRESHOLD WATCHES · {len(self.config.get('watches', []))}"
+        canvas.put(1, 3, title, "accent.primary", "surface.base", True, max_width=toggle_x - 2)
+        canvas.put(toggle_x, 3, toggle, "accent.secondary", "surface.base", True)
+        self._register(toggle_x, 3, len(toggle), 1, "command", "alerts.toggle_events")
+        if self.alerts_show_events:
+            position = f"{self.event_index + 1}/{len(self.config.get('events', []))}" if self.config.get("events") else "0/0"
+            canvas.put(2, 4, "Time     State Reading / value", "text.secondary", "surface.base", max_width=width - len(position) - 5)
+            canvas.put(width - len(position) - 2, 4, position, "text.disabled", "surface.base")
+            self._draw_event_list(canvas, 2, 5, width - 4, height - 7)
+            return
+        x = 1
+        for label, command in (("[W add]", "watch.add"), ("[Edit]", "watch.edit"), ("[Pause]", "watch.toggle_enabled"), ("[X remove]", "watch.delete")):
+            if x + len(label) > width - 1:
+                break
+            canvas.put(x, 4, label, "accent.secondary", "surface.base", True)
+            self._register(x, 4, len(label), 1, "command", command)
+            x += len(label) + 1
+        self._draw_watch_list(canvas, 2, 5, width - 4, height - 7, records, mini=False)
 
     def _draw_palette_bar(self, canvas: Canvas, x: int, y: int, width: int) -> None:
         if width <= 0:
@@ -3003,43 +3913,93 @@ class TUIApp:
                 self._register(max(x, column - 1), y - 1, 3, 2, "theme_anchor", index)
 
     def _draw_theme_page(self, canvas: Canvas, width: int, height: int) -> None:
-        canvas.put(1, 3, f"LUTEXskin-inspired themes · {self.theme_name} · {self.colour_mode}", "accent.primary", "surface.base", True)
-        canvas.put(1, 4, "Metric bars use the full LUT; each history chart maps its visible value range across the full LUT.", "text.secondary", "surface.base", max_width=width - 2)
-        self._draw_palette_bar(canvas, 2, 7, width - 4)
-        if self.theme_editing and self.theme_working:
+        editing = self.theme_editing and self.theme_working is not None
+        title = f"PALETTE · {self.theme_name}" if editing else f"THEMES · {self.colour_mode}"
+        canvas.put(1, 3, title, "accent.primary", "surface.base", True, max_width=width - 12)
+        for offset, label, command in ((10, "[<]", "theme.anchor_prev" if editing else "theme.previous"),
+                                       (6, "[>]", "theme.anchor_next" if editing else "theme.next")):
+            canvas.put(width - offset, 3, label, "accent.secondary", "surface.base", True)
+            self._register(width - offset, 3, len(label), 1, "command", command)
+
+        compact = height < 20
+        if not compact:
+            canvas.put(2, 4, "Palette anchors define the sampled colour ramp. L marks a locked stop.", "text.secondary", "surface.base", max_width=width - 4)
+            self._draw_palette_bar(canvas, 2, 7, width - 4)
+            summary_y, list_y = 9, 11
+        elif height >= 14:
+            self._draw_palette_bar(canvas, 2, 5, width - 4)
+            summary_y, list_y = 6, 7
+        else:
+            summary_y, list_y = 4, 5
+
+        buttons_y = height - 3
+        if editing:
             palette = self.theme_working.get("palette", {})
             anchors = palette.get("anchors", [])
-            canvas.put(1, 9, "PALETTE COMPOSER · anchor stops are the editable source; the LUT is sampled output", "accent.secondary", "surface.base", True, max_width=width - 2)
-            for index, anchor in enumerate(anchors[:8]):
-                row_y = 11 + index
-                selected = index == self.theme_anchor_index
-                colour = anchor.get("colour", "#ffffff")
-                canvas.put(2, row_y, "●" if not self.ascii_only else "*", colour, "state.selected" if selected else "surface.base", selected)
-                canvas.put(5, row_y, f"{index + 1}. {anchor.get('label') or 'anchor'}  {float(anchor.get('position', 0)):.3f}  {colour}  {'locked' if anchor.get('locked') else 'editable'}", "text.primary" if selected else "text.secondary", "state.selected" if selected else "surface.base", selected, max_width=width - 7)
-                self._register(1, row_y, width - 2, 1, "theme_anchor", index)
-            controls_y = min(height - 4, 11 + min(8, len(anchors)) + 1)
+            self.theme_anchor_index = min(max(0, self.theme_anchor_index), max(0, len(anchors) - 1))
             cyclic = "on" if palette.get("cyclic") else "off"
-            canvas.put(2, controls_y, f"Interpolation: {palette.get('interpolation', 'srgb')}   Cyclic: {cyclic}   Seed: {palette.get('seed', 0)}   Variation: {palette.get('variation', 0)}%", "text.primary", "surface.raised", max_width=width - 4)
-            canvas.put(2, controls_y + 1, "← → select   ↑ ↓ hue   A add   X remove   L lock   H exact hex", "text.secondary", "surface.base", max_width=width - 4)
-            canvas.put(2, controls_y + 2, ", . position   C cyclic   I interpolation   +/- variation   S seed", "text.secondary", "surface.base", max_width=width - 4)
-            save_label, cancel_label = "[ commit · Enter ]", "[ cancel · Esc ]"
-            canvas.put(2, controls_y + 4, save_label, "status.success", "surface.base", True)
-            canvas.put(24, controls_y + 4, cancel_label, "status.warning", "surface.base", True)
-            self._register(2, controls_y + 4, len(save_label), 1, "theme_commit")
-            self._register(24, controls_y + 4, len(cancel_label), 1, "theme_cancel")
+            summary = f"{palette.get('interpolation', 'srgb')} · cyclic {cyclic} · seed {palette.get('seed', 0)} · var {palette.get('variation', 0)}%"
+            canvas.put(2, summary_y, summary, "text.secondary", "surface.base", max_width=width - 4)
+            help_lines = []
+            if height >= 22:
+                help_lines = ["←→ anchor · ↑↓ hue · A add · X remove · L lock · H hex",
+                              ",/. position · C cyclic · I interpolation · +/- variation · S seed",
+                              "Home/End first/last · wheel selects · Ctrl+P lists every editor command"]
+            elif height >= 14:
+                help_lines = ["←→ anchor · ↑↓ hue · H hex · Ctrl+P more"]
+            capacity = max(1, buttons_y - len(help_lines) - list_y)
+            start = min(max(0, len(anchors) - capacity), max(0, self.theme_anchor_index - capacity + 1))
+            for offset, anchor in enumerate(anchors[start:start + capacity]):
+                index, row_y = start + offset, list_y + offset
+                selected = index == self.theme_anchor_index
+                background = "state.selected" if selected else "surface.base"
+                colour = anchor.get("colour", "#ffffff")
+                canvas.put(2, row_y, "*" if self.ascii_only else "●", colour, background, selected)
+                text = f"{index + 1:2} {float(anchor.get('position', 0)):.3f} {colour} {'L' if anchor.get('locked') else ' '}  {anchor.get('label') or 'anchor'}"
+                canvas.put(5, row_y, text, "text.primary" if selected else "text.secondary", background, selected, max_width=width - 7)
+                self._register(1, row_y, width - 2, 1, "theme_anchor", index)
+            for offset, line in enumerate(help_lines):
+                canvas.put(2, buttons_y - len(help_lines) + offset, line, "text.secondary", "surface.base", max_width=width - 4)
+            save, cancel = "[Commit Enter]", "[Cancel Esc]"
+            canvas.put(2, buttons_y, save, "status.success", "surface.base", True)
+            canvas.put(width - len(cancel) - 2, buttons_y, cancel, "status.warning", "surface.base", True)
+            self._register(2, buttons_y, len(save), 1, "theme_commit")
+            self._register(width - len(cancel) - 2, buttons_y, len(cancel), 1, "theme_cancel")
         else:
-            canvas.put(2, 9, "THEMES", "accent.secondary", "surface.base", True)
-            for index, name in enumerate(theme_names()):
-                row_y = 11 + index
+            names = theme_names()
+            selected_index = names.index(self.theme_name) if self.theme_name in names else 0
+            canvas.put(2, summary_y, "↑↓ / T / wheel selects · E edits", "text.secondary", "surface.base", max_width=width - 4)
+            capacity = max(1, buttons_y - list_y)
+            start = min(max(0, len(names) - capacity), max(0, selected_index - capacity + 1))
+            for offset, name in enumerate(names[start:start + capacity]):
+                row_y = list_y + offset
                 selected = name == self.theme_name
-                canvas.put(2, row_y, "●" if selected else "○", "accent.primary" if selected else "text.secondary", "state.selected" if selected else "surface.base", selected)
-                canvas.put(5, row_y, name, "text.primary" if selected else "text.secondary", "state.selected" if selected else "surface.base", selected)
+                background = "state.selected" if selected else "surface.base"
+                canvas.put(2, row_y, "*" if self.ascii_only and selected else " " if self.ascii_only else "●" if selected else "○", "accent.primary" if selected else "text.secondary", background, selected)
+                canvas.put(5, row_y, name, "text.primary" if selected else "text.secondary", background, selected, max_width=width - 7)
                 self._register(1, row_y, width - 2, 1, "theme_select", name)
-            canvas.put(2, 18, "E palette composer · T next theme", "text.secondary", "surface.base")
-            canvas.put(2, 20, "Colour display degrades deterministically through truecolour, 256, 16, and monochrome.", "text.secondary", "surface.base", max_width=width - 4)
+            edit = "[Edit palette E]"
+            canvas.put(2, buttons_y, edit, "accent.secondary", "surface.base", True)
+            self._register(2, buttons_y, len(edit), 1, "command", "theme.editor")
 
     def _draw_source_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord], status: SourceStatus) -> None:
-        canvas.put(1, 3, "HWiNFO SHARED MEMORY SOURCE", "accent.primary", "surface.base", True)
+        replay = self.store.source_mode == "replay"
+        title = "REPLAY · RECORDED SESSION" if replay else "SIMULATED DEMO SOURCE" if self.demo else "HWiNFO SHARED MEMORY SOURCE"
+        canvas.put(1, 3, title, "accent.primary", "surface.base", True, max_width=width - 2)
+        if replay:
+            phase = self._replay_phase()
+            pause_label = "[F4 Resume]" if phase == "Paused" else "[F4 Ended]" if phase == "Ended" else "[F4 Pause]"
+            buttons = [(pause_label, "replay.toggle_pause"), ("[-]", "replay.slower"),
+                       ("[+]", "replay.faster"), ("[Restart]", "replay.restart")]
+        else:
+            buttons = [("[F3 Settings]", "ui.settings"), ("[Ctrl+R Retry]", "source.retry")]
+        x = 2
+        for label, command in buttons:
+            canvas.put(x, 4, label, "accent.secondary", "surface.base", True)
+            self._register(x, 4, len(label), 1, "command", command)
+            x += len(label) + 1
+        if replay:
+            canvas.put(x, 4, f"{self.reader.speed:g}×", "accent.primary", "surface.base", True, max_width=width - x - 1)
         details = [
             ("Provider", "HWiNFO Sensors · Shared Memory Support"),
             ("Mapping", "Global\\HWiNFO_SENS_SM2 (read-only)"),
@@ -3051,13 +4011,34 @@ class TUIApp:
             ("Poll interval", f"{self.config.get('poll_interval', 0.75):g} s"),
             ("Stale after", f"{self.config.get('stale_after', 5):g} s without a provider update"),
         ]
-        for index, (label, value) in enumerate(details):
-            y = 5 + index * 2
-            canvas.put(2, y, label, "text.secondary", "surface.base", True, max_width=20)
-            role = "status.success" if label == "State" and status.state == "connected" else "status.warning" if label == "State" and status.state == "stale" else "text.primary"
-            canvas.put(23, y, value, role, "surface.base", max_width=width - 25)
-        canvas.put(2, 5 + len(details) * 2 + 1, "HWiNFO remains the sensor provider. HWiNFOterm only opens the published mapping and mutex; it never changes HWiNFO settings.", "text.secondary", "surface.base", max_width=width - 4)
-        canvas.put(2, 5 + len(details) * 2 + 3, "If the state is unavailable: open the Sensors window, check Shared Memory Support, then wait for the next poll.", "status.warning", "surface.base", max_width=width - 4)
+        if replay:
+            details = [
+                ("Provider", "Recorded session · historical values"),
+                ("File", str(self.replay_path or "recorded session")),
+                ("State", f"{status.state.upper()} · {status.message}"),
+                ("Playback", self._replay_phase()),
+                ("Recorded elapsed", f"{getattr(self.reader, 'position', getattr(self.reader, 'elapsed', 0.0)):g} s"),
+                ("Playback speed", f"{self.reader.speed:g}× recorded timing"),
+                ("Readings", str(len(records))),
+                ("Samples", str(status.sample_count)),
+                ("Threshold watches", "Disabled during replay"),
+            ]
+        elif self.demo:
+            details[0] = ("Provider", "Explicit synthetic demo · no hardware reads")
+            details = [item for item in details if item[0] not in {"Mapping", "Mutex"}]
+        if status.notification_error:
+            details.append(("Update notification", status.notification_error))
+        details.extend([
+            ("History", f"{self.store.history_sample_count:,} retained samples · up to {self.store.history_sample_limit:,} per sensor"),
+            ("Settings folder", str(self.state_dir)),
+        ])
+        lines = [f"{label}: {value}" for label, value in details]
+        if replay:
+            lines.extend(["", "F4 pauses recorded time for inspection. [-]/[+] change speed. Restart replays from the beginning and keeps the workspace layout.",
+                          "REPLAY reads only the chosen recording. Recorded values remain historical, including after playback ends."])
+        elif not self.demo:
+            lines.extend(["", "HWiNFO remains the sensor provider. HWiNFOterm only opens the published mapping and mutex; it never changes HWiNFO settings.", "", "If unavailable: open the Sensors window, check Shared Memory Support, then wait for the next poll or press Ctrl+R."])
+        self._draw_text_page(canvas, width, height, lines, "source")
 
     def _draw_help_page(self, canvas: Canvas, width: int, height: int) -> None:
         canvas.put(1, 3, "HWiNFOterm · KEYBOARD AND POINTER GUIDE", "accent.primary", "surface.base", True)
@@ -3068,13 +4049,20 @@ class TUIApp:
             "",
             "1 Dashboard   2 Sensors   3 History   7 Recent   8 Cards   4 Alerts   5 Theme   6 Source   ? Help",
             "Tab focus   M maximize   H hide   R restore   V move tile   0 reset layout   [ ] / - = adjust splits",
-            "/ filter   P pin/unpin   W watch   B in-bar labels   G history groups   T theme   E palette   Q quit",
+            "/ filter   P pin/unpin   Insert track history   W watch   B in-bar labels   G history groups   T theme   E palette   Q quit",
+            "Sensors: S sort; K type; O pinned only; L quality; Ctrl+L clear filters. Search accepts words, quoted phrases, field:terms, and -exclusions.",
+            "Alerts: W add; Enter edit; Space pause/resume; X delete. In the watch form, D switches above/below, Ctrl+A clears a field, Ctrl+S saves.",
+            "Alerts: Tab switches Watches and Events. Events support arrows, Home/End, PageUp/PageDown, and wheel. Enter/click opens a scrollable event snapshot; Enter/H opens its sensor history.",
             "Recent: 7 tab   ←→ group   [ ] columns   G manage metric groups   ↑↓ select metric.",
-            "Cards: 8 tab   click a card then type to search sensor readings   Enter assign   drag to reorder   double-right-click to remove.",
+            "Cards: N add; Enter assign; Delete remove; Ctrl+Up/Down move; Home/End first/last. Mouse: click assign, drag reorder, double-right-click remove.",
             "F2 or the fixed HIDE/SHOW button hides/restores the title, tabs, source status, and footer.",
+            "F3 settings: adjust polling, stale timeout, history window, colours, ASCII, and mouse input. Ctrl+R retries the source immediately.",
+            "Replay: F4 pauses/resumes recorded time; Source has slower/faster and Restart controls. Pausing freezes chart time and source ages. Watches stay disabled.",
             "Recent chart: ,/. set 1–8 rows; ; cycles Block/Stem/Point; A toggles 1m/5m averages.",
+            "History charts: Z toggles sample columns and elapsed-time bins; { / } zooms the time window. ! marks a source gap. Time bins retain min/max spikes without interpolating missing observations.",
             "Recent cards: drag the chart/readout divider to resize plot width; the bottom-right corner changes chart height. Column gutters resize all cards in that column.",
             "Dashboard history tile: click a metric row to select it, then use the same chart controls.",
+            "Dashboard Metrics/History: arrows select within the focused tile; Home/End and wheel reach every saved reading; Delete removes the selected entry.",
             "Mouse: double-click a sensor to add it to Live Metrics; double-click a metric to track its history.",
             "Double-right-click a Live Metrics or Recent History row to remove it; wheel scrolls the tile under the pointer.",
             "Drag split dividers or Recent card edges to resize. Escape cancels an active drag or closes a dialog.",
@@ -3084,10 +4072,43 @@ class TUIApp:
             "The LUTEXskin-inspired theme editor previews anchor edits; Enter commits, Escape restores the last committed palette.",
             "Demo mode is synthetic and explicitly marked; it is never used as a fallback for missing HWiNFO data.",
         ]
-        for index, line in enumerate(lines):
-            if 5 + index >= height - 2:
-                break
-            role = "accent.secondary" if line.startswith(("1 Dashboard", "Tab focus", "Cards:", "Mouse:")) else "text.secondary"
+        canvas.put(2, 4, "↑↓ / PgUp/PgDn scroll · Home/End · wheel", "accent.secondary", "surface.base", max_width=width - 4)
+        self._draw_text_page(canvas, width, height, lines, "help")
+
+    @staticmethod
+    def _wrap_info_line(text: str, width: int) -> list[str]:
+        width = max(1, width)
+        lines: list[str] = []
+        current = ""
+        cells = 0
+        for word in _safe_text(text).split(" "):
+            if not word:
+                continue
+            word_cells = sum(cell_width(char) for char in word)
+            if current and cells + 1 + word_cells <= width:
+                current += " " + word
+                cells += 1 + word_cells
+                continue
+            if current:
+                lines.append(current)
+                current, cells = "", 0
+            for char in word:
+                size = cell_width(char)
+                if cells + size > width and current:
+                    lines.append(current)
+                    current, cells = "", 0
+                current += char
+                cells += size
+        if current or not lines:
+            lines.append(current)
+        return lines
+
+    def _draw_text_page(self, canvas: Canvas, width: int, height: int, paragraphs: list[str], target: str) -> None:
+        lines = [line for paragraph in paragraphs for line in self._wrap_info_line(paragraph, width - 4)]
+        capacity = max(0, height - 7)
+        offset = self._list_offset(target, len(lines), capacity)
+        for index, line in enumerate(lines[offset:offset + capacity]):
+            role = "accent.secondary" if line.startswith(("Provider:", "State:", "1 Dashboard", "Cards:", "Alerts:")) else "text.secondary"
             canvas.put(2, 5 + index, line, role, "surface.base", max_width=width - 4)
 
     def _filtered_commands(self) -> list[CommandSpec]:
@@ -3109,7 +4130,7 @@ class TUIApp:
         x = max(1, (width - box_width) // 2)
         y = max(1, (height - box_height) // 2)
         canvas.rect(x, y, box_width, box_height, "accent.primary", "surface.raised")
-        canvas.put(x + 2, y, f" {title} ", "accent.primary", "surface.raised", True)
+        canvas.put(x + 2, y, f" {title} ", "accent.primary", "surface.raised", True, max_width=box_width - 10)
         self._register(x, y, box_width, box_height, "overlay_surface")
         close = "[×]"
         canvas.put(x + box_width - 6, y, close, "status.warning", "surface.raised")
@@ -3117,7 +4138,9 @@ class TUIApp:
         return x, y, box_width, box_height
 
     def _draw_overlay(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord]) -> None:
-        if self.overlay == "palette":
+        if self.overlay == "settings":
+            self._draw_settings(canvas, width, height)
+        elif self.overlay == "palette":
             self._draw_command_palette(canvas, width, height)
         elif self.overlay == "cards_edit":
             self._draw_cards_edit(canvas, width, height, records)
@@ -3135,6 +4158,72 @@ class TUIApp:
             self._draw_history_group_name(canvas, width, height)
         elif self.overlay == "history_group_delete":
             self._draw_history_group_delete(canvas, width, height)
+        elif self.overlay == "event_detail":
+            self._draw_event_detail(canvas, width, height)
+
+    def _draw_event_detail(self, canvas: Canvas, width: int, height: int) -> None:
+        event = self.event_detail
+        if event is None:
+            return
+        unit = event.get("unit", "")
+        source = {"live": "HWiNFO live", "demo": "SIMULATED DEMO", "replay": "REPLAY"}.get(event.get("source_mode"), "Not recorded")
+        details = [
+            f"State: {str(event.get('state', '')).upper()}",
+            f"When: {event.get('time', '')}",
+            f"Reading: {event.get('label', '')}",
+            f"Observed: {event.get('value')!r} {unit}".rstrip(),
+            f"Sensor key: {event.get('sensor', '')}",
+            f"Watch id: {event.get('watch', '')}",
+            f"Source: {source}",
+        ]
+        if event.get("direction") in {"above", "below"}:
+            low = event["direction"] == "below"
+            if event.get("trigger") is not None:
+                details.append(f"Trigger: {'≤' if low else '≥'} {event['trigger']:g} {unit}".rstrip())
+            if event.get("rearm") is not None:
+                details.append(f"Rearm: {'≥' if low else '≤'} {event['rearm']:g} {unit}".rstrip())
+        if event.get("duration") is not None:
+            details.append(f"Continuous duration: {event['duration']:g} s")
+        box_width = min(80, width - 4)
+        lines = [line for detail in details for line in self._wrap_info_line(detail, box_width - 4)]
+        x, y, box_width, box_height = self._overlay_box(canvas, width, height, box_width, len(lines) + 3, "EVENT · ↑↓ scroll")
+        capacity = max(1, box_height - 3)
+        self.event_detail_scroll = min(max(0, self.event_detail_scroll), max(0, len(lines) - capacity))
+        for row, line in enumerate(lines[self.event_detail_scroll:self.event_detail_scroll + capacity]):
+            canvas.put(x + 2, y + 1 + row, line, "text.primary", "surface.raised", max_width=box_width - 4)
+        for button_x, label, action in ((x + 2, "[History Enter]", "event_history"),
+                                         (x + box_width - 13, "[Close Esc]", "event_close")):
+            canvas.put(button_x, y + box_height - 2, label, "accent.secondary", "surface.raised", True)
+            self._register(button_x, y + box_height - 2, len(label), 1, action)
+
+    def _draw_settings(self, canvas: Canvas, width: int, height: int) -> None:
+        if self.settings_draft is None:
+            return
+        x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(74, width - 4), 13, "SETTINGS")
+        canvas.put(x + 2, y + 1, "↑↓ select · ←→ adjust · type numbers", "text.secondary", "surface.raised", max_width=box_width - 4)
+        capacity = min(len(SETTINGS_FIELDS), max(1, box_height - 5))
+        start = max(0, min(len(SETTINGS_FIELDS) - capacity, self.settings_index - capacity + 1))
+        for offset, (key, label, _) in enumerate(SETTINGS_FIELDS[start:start + capacity]):
+            index = start + offset
+            row_y = y + 2 + offset
+            selected = index == self.settings_index
+            background = "state.selected" if selected else "surface.raised"
+            value = self.settings_draft[key]
+            value_text = ("On" if value else "Off") if isinstance(value, bool) else str(value)
+            value_width = min(14, max(7, box_width // 3))
+            value_x = x + box_width - value_width - 10
+            canvas.fill(x + 1, row_y, box_width - 2, " ", "text.primary", background)
+            canvas.put(x + 2, row_y, label, "text.primary" if selected else "text.secondary", background, selected, max_width=max(1, value_x - x - 3))
+            canvas.put(value_x, row_y, value_text, "accent.primary", background, selected, max_width=value_width)
+            self._register(x + 1, row_y, box_width - 2, 1, "settings_field", index)
+            for delta, button_x, symbol in ((-1, x + box_width - 8, "[-]"), (1, x + box_width - 4, "[+]")):
+                canvas.put(button_x, row_y, symbol, "accent.secondary", background, True)
+                self._register(button_x, row_y, 3, 1, "settings_adjust", (index, delta))
+        help_text = SETTINGS_FIELDS[self.settings_index][2]
+        canvas.put(x + 2, y + box_height - 3, help_text, "text.disabled", "surface.raised", max_width=box_width - 4)
+        for button_x, label, action in ((x + 2, "[Apply Enter]", "settings_save"), (x + box_width - 14, "[Cancel Esc]", "settings_cancel")):
+            canvas.put(button_x, y + box_height - 2, label, "status.success" if action == "settings_save" else "status.warning", "surface.raised", True)
+            self._register(button_x, y + box_height - 2, len(label), 1, action)
 
     def _draw_cards_edit(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord]) -> None:
         candidates = self._card_candidates(records)
@@ -3187,15 +4276,18 @@ class TUIApp:
             selected = first + offset == self.overlay_index
             background = "state.selected" if selected else "surface.raised"
             key = ", ".join(command.keys)
-            canvas.put(x + 2, row_y, f"{command.category:10} {command.label}", "text.primary" if selected else "text.secondary", background, selected, max_width=box_width - 18)
-            canvas.put(x + box_width - 15, row_y, key, "accent.secondary", background, selected, max_width=12)
+            compact = box_width < 56
+            label = command.label if compact else f"{command.category:10} {command.label}"
+            key_width = 9 if compact else 12
+            canvas.put(x + 2, row_y, label, "text.primary" if selected else "text.secondary", background, selected, max_width=box_width - key_width - 6)
+            canvas.put(x + box_width - key_width - 3, row_y, key, "accent.secondary", background, selected, max_width=key_width)
             self._register(x + 1, row_y, box_width - 2, 1, "palette_command", command.id)
         footer_y = y + box_height - 2
         canvas.put(x + 2, footer_y, f"{len(commands)} command(s) · Enter run · Esc close · pointer selects", "text.disabled", "surface.raised", max_width=box_width - 4)
 
     def _draw_filter_overlay(self, canvas: Canvas, width: int, height: int) -> None:
         x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(64, width - 4), 9, "FILTER SENSORS")
-        canvas.put(x + 2, y + 2, "Reading, sensor, or unit contains:", "text.secondary", "surface.raised")
+        canvas.put(x + 2, y + 2, "Words or phrases; kind:fan -sensor:gpu", "text.secondary", "surface.raised", max_width=box_width - 4)
         canvas.fill(x + 2, y + 3, box_width - 4, " ", "text.primary", "surface.tile")
         canvas.put(x + 3, y + 3, self.overlay_query or "type to search…", "text.primary" if self.overlay_query else "text.disabled", "surface.tile", max_width=box_width - 6)
         label = "[ Apply · Enter ]"
@@ -3206,24 +4298,31 @@ class TUIApp:
         form = self.watch_form
         if not form:
             return
-        x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(72, width - 4), 14, "ADD THRESHOLD WATCH")
-        canvas.put(x + 2, y + 2, f"Sensor: {form['label']}  ·  {form.get('unit', '')}", "accent.secondary", "surface.raised", True, max_width=box_width - 4)
-        labels = ["Trigger when value is at/above", "Rearm when value is at/below", "Continuous duration (seconds)"]
+        title = "EDIT WATCH" if form.get("edit_index") is not None else "ADD WATCH"
+        x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(72, width - 4), 13, title)
+        compact = box_height < 13
+        canvas.put(x + 2, y + (1 if compact else 2), f"{form['label']} · {form.get('unit', '')}", "accent.secondary", "surface.raised", True, max_width=box_width - 4)
+        low_direction = form.get("direction") == "below"
+        direction = "[D BELOW · low value]" if low_direction else "[D ABOVE · high value]"
+        direction_y = y + (2 if compact else 3)
+        canvas.put(x + 2, direction_y, direction, "accent.secondary", "surface.raised", True, max_width=box_width - 4)
+        self._register(x + 2, direction_y, min(len(direction), box_width - 4), 1, "watch_direction")
+        labels = ["Trigger ≤" if low_direction else "Trigger ≥", "Rearm ≥" if low_direction else "Rearm ≤", "Duration (s)"]
         for index, label in enumerate(labels):
-            compact = box_height < 13
-            row_y = y + (3 + index if compact else 4 + index * 2)
+            row_y = y + (3 + index if compact else 5 + index * 2)
             active = index == self.watch_form_field
             background = "state.selected" if active else "surface.raised"
             canvas.put(x + 2, row_y, label, "text.primary" if active else "text.secondary", background, active, max_width=box_width - 20)
             canvas.fill(x + box_width - 15, row_y, 12, " ", "text.primary", "surface.tile")
             canvas.put(x + box_width - 14, row_y, form["fields"][index], "text.primary", "surface.tile", True, max_width=10)
             self._register(x + 2, row_y, box_width - 4, 1, "watch_field", index)
-        save = "[ Save · Enter ]"
-        cancel = "[ Cancel · Esc ]"
+        save = "[Save Enter]"
+        cancel = "[Cancel Esc]"
         canvas.put(x + 2, y + box_height - 2, save, "status.success", "surface.raised", True)
-        canvas.put(x + 22, y + box_height - 2, cancel, "status.warning", "surface.raised", True)
+        cancel_x = x + box_width - len(cancel) - 2
+        canvas.put(cancel_x, y + box_height - 2, cancel, "status.warning", "surface.raised", True)
         self._register(x + 2, y + box_height - 2, len(save), 1, "watch_save")
-        self._register(x + 22, y + box_height - 2, len(cancel), 1, "watch_cancel")
+        self._register(cancel_x, y + box_height - 2, len(cancel), 1, "watch_cancel")
 
     def _draw_watch_delete(self, canvas: Canvas, width: int, height: int) -> None:
         watches = self.config.get("watches", [])
@@ -3234,11 +4333,12 @@ class TUIApp:
         watch = watches[index]
         x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(60, width - 4), 9, "REMOVE WATCH?")
         canvas.put(x + 2, y + 2, f"Remove {watch.get('label', 'this sensor')} watch?", "text.primary", "surface.raised", True, max_width=box_width - 4)
-        yes, no = "[ Remove · Enter ]", "[ Keep · Esc ]"
+        yes, no = "[Remove Enter]", "[Keep Esc]"
         canvas.put(x + 2, y + 5, yes, "status.error", "surface.raised", True)
-        canvas.put(x + 24, y + 5, no, "text.secondary", "surface.raised")
+        no_x = x + box_width - len(no) - 2
+        canvas.put(no_x, y + 5, no, "text.secondary", "surface.raised")
         self._register(x + 2, y + 5, len(yes), 1, "watch_delete_confirm")
-        self._register(x + 24, y + 5, len(no), 1, "watch_delete_cancel")
+        self._register(no_x, y + 5, len(no), 1, "watch_delete_cancel")
 
     def _draw_history_groups(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord]) -> None:
         keys = self.config.get("history_keys", [])
@@ -3247,36 +4347,36 @@ class TUIApp:
         else:
             self.group_metric_index = 0
         box_height = min(height - 2, max(12, min(21, len(keys) + 10)))
-        x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(88, width - 4), box_height, "MANAGE RECENT HISTORY GROUPS")
+        x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(88, width - 4), box_height, "HISTORY GROUPS")
         active = self._active_history_group()
-        canvas.put(x + 2, y + 2, "Active group", "text.secondary", "surface.raised")
         previous, following = "[<]", "[>]"
-        canvas.put(x + 2, y + 3, previous, "accent.secondary", "surface.raised", True)
-        self._register(x + 2, y + 3, len(previous), 1, "history_group_cycle", -1)
+        canvas.put(x + 2, y + 1, previous, "accent.secondary", "surface.raised", True)
+        self._register(x + 2, y + 1, len(previous), 1, "history_group_cycle", -1)
         group_label = f"{active}  ·  {len(self._history_groups()) + 1} groups"
-        canvas.put(x + 7, y + 3, group_label, "text.primary", "surface.raised", True, max_width=max(1, box_width - 20))
-        self._register(x + 7, y + 3, max(1, box_width - 20), 1, "history_group_cycle", 1)
+        canvas.put(x + 7, y + 1, group_label, "text.primary", "surface.raised", True, max_width=max(1, box_width - 15))
+        self._register(x + 7, y + 1, max(1, box_width - 15), 1, "history_group_cycle", 1)
         following_x = x + box_width - 7
-        canvas.put(following_x, y + 3, following, "accent.secondary", "surface.raised", True)
-        self._register(following_x, y + 3, len(following), 1, "history_group_cycle", 1)
+        canvas.put(following_x, y + 1, following, "accent.secondary", "surface.raised", True)
+        self._register(following_x, y + 1, len(following), 1, "history_group_cycle", 1)
 
         actions = (
             [("[ New · N ]", "new"), ("[ Rename · R ]", "rename"), ("[ Delete · D ]", "delete"), ("[ Done · Esc ]", "done")]
             if box_width >= 64
-            else [("[N]", "new"), ("[R]", "rename"), ("[D]", "delete"), ("[Done]", "done")]
+            else [("[N New]", "new"), ("[R Ren]", "rename"), ("[D Del]", "delete"), ("[Done]", "done")]
         )
         action_x = x + 2
         for label, action in actions:
             if action_x + len(label) >= x + box_width - 1:
                 break
             role = "status.error" if action == "delete" else "status.success" if action == "new" else "accent.secondary"
-            canvas.put(action_x, y + 5, label, role, "surface.raised", True)
-            self._register(action_x, y + 5, len(label), 1, "history_group_action", action)
-            action_x += len(label) + 2
+            canvas.put(action_x, y + 2, label, role, "surface.raised", True)
+            self._register(action_x, y + 2, len(label), 1, "history_group_action", action)
+            action_x += len(label) + 1
 
-        list_y = y + 7
-        list_height = max(0, box_height - 10)
-        canvas.put(x + 2, y + 6, "Recent metrics · click a row or press Enter to toggle membership", "text.secondary", "surface.raised", max_width=box_width - 4)
+        list_y = y + 4
+        list_height = max(1, box_height - 6)
+        hint = "All metrics · N creates a group" if active == "All" else "Enter/Space or click toggles a metric"
+        canvas.put(x + 2, y + 3, hint, "text.secondary", "surface.raised", max_width=box_width - 4)
         list_start = min(max(0, len(keys) - list_height), max(0, self.group_metric_index - list_height + 1))
         visible_keys = keys[list_start : list_start + list_height]
         group = next((item for item in self._history_groups() if item.get("name") == active), None)
@@ -3285,7 +4385,7 @@ class TUIApp:
             record = records.get(key)
             label = record.reading.label if record else key
             value = f"  {self._current_value(record)}" if record else "  (not connected)"
-            checked = key in members
+            checked = active == "All" or key in members
             marker = "✓" if checked else "□"
             if self.ascii_only:
                 marker = "*" if checked else "[ ]"
@@ -3304,21 +4404,23 @@ class TUIApp:
         canvas.put(x + 2, y + 2, "Group name (up to 32 characters):", "text.secondary", "surface.raised", max_width=box_width - 4)
         canvas.fill(x + 2, y + 4, box_width - 4, " ", "text.primary", "surface.tile")
         canvas.put(x + 3, y + 4, self.overlay_query or "type a name…", "text.primary" if self.overlay_query else "text.disabled", "surface.tile", max_width=box_width - 6)
-        save, cancel = "[ Save · Enter ]", "[ Cancel · Esc ]"
+        save, cancel = "[Save Enter]", "[Cancel Esc]"
         canvas.put(x + 2, y + box_height - 2, save, "status.success", "surface.raised", True)
-        canvas.put(x + 23, y + box_height - 2, cancel, "status.warning", "surface.raised")
+        cancel_x = x + box_width - len(cancel) - 2
+        canvas.put(cancel_x, y + box_height - 2, cancel, "status.warning", "surface.raised")
         self._register(x + 2, y + box_height - 2, len(save), 1, "history_group_name_save")
-        self._register(x + 23, y + box_height - 2, len(cancel), 1, "history_group_name_cancel")
+        self._register(cancel_x, y + box_height - 2, len(cancel), 1, "history_group_name_cancel")
 
     def _draw_history_group_delete(self, canvas: Canvas, width: int, height: int) -> None:
         name = self.group_delete_name or "this group"
         x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(62, width - 4), 9, "DELETE HISTORY GROUP?")
         canvas.put(x + 2, y + 2, f"Delete {name}? Its metrics remain in Recent History.", "text.primary", "surface.raised", True, max_width=box_width - 4)
-        yes, no = "[ Delete · Enter ]", "[ Keep · Esc ]"
+        yes, no = "[Delete Enter]", "[Keep Esc]"
         canvas.put(x + 2, y + 5, yes, "status.error", "surface.raised", True)
-        canvas.put(x + 24, y + 5, no, "text.secondary", "surface.raised")
+        no_x = x + box_width - len(no) - 2
+        canvas.put(no_x, y + 5, no, "text.secondary", "surface.raised")
         self._register(x + 2, y + 5, len(yes), 1, "history_group_delete_confirm")
-        self._register(x + 24, y + 5, len(no), 1, "history_group_delete_cancel")
+        self._register(no_x, y + 5, len(no), 1, "history_group_delete_cancel")
 
     def _draw_theme_hex(self, canvas: Canvas, width: int, height: int) -> None:
         x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(58, width - 4), 9, "EXACT ANCHOR COLOUR")
@@ -3327,8 +4429,9 @@ class TUIApp:
         canvas.put(x + 3, y + 3, self.theme_colour_draft, "text.primary", "surface.tile", True, max_width=16)
         preview = self.theme_colour_draft if len(self.theme_colour_draft) == 7 else "surface.raised"
         canvas.fill(x + 23, y + 3, 8, " ", "text.primary", preview)
-        save, cancel = "[ Apply · Enter ]", "[ Cancel · Esc ]"
+        save, cancel = "[Apply Enter]", "[Cancel Esc]"
         canvas.put(x + 2, y + box_height - 2, save, "status.success", "surface.raised", True)
-        canvas.put(x + 22, y + box_height - 2, cancel, "status.warning", "surface.raised")
+        cancel_x = x + box_width - len(cancel) - 2
+        canvas.put(cancel_x, y + box_height - 2, cancel, "status.warning", "surface.raised")
         self._register(x + 2, y + box_height - 2, len(save), 1, "theme_hex_save")
-        self._register(x + 22, y + box_height - 2, len(cancel), 1, "theme_hex_cancel")
+        self._register(cancel_x, y + box_height - 2, len(cancel), 1, "theme_hex_cancel")

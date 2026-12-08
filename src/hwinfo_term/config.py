@@ -13,7 +13,10 @@ from typing import Any
 
 TILES = ["metrics", "sensors", "history", "alerts"]
 MAX_HISTORY_CHART_ROWS = 8
+MAX_WATCH_EVENTS = 256
 HISTORY_CHART_STYLES = ("block", "stem", "point")
+SENSOR_SORTS = ("category", "sensor", "label", "value")
+SENSOR_QUALITIES = ("all", "available", "problems")
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
     "poll_interval": 0.75,
@@ -30,6 +33,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "history_chart_rows": {},
     "history_chart_styles": {},
     "history_show_averages": False,
+    "history_x_axis": "samples",
+    "history_chart_seconds": 60,
     "history_initialized": False,
     "history_columns": 3,
     "history_column_widths": [],
@@ -37,6 +42,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "history_groups": [],
     "active_history_group": "All",
     "metric_bar_labels": False,
+    "sensor_sort": "category",
+    "sensor_kind": "all",
+    "sensor_quality": "all",
+    "sensor_pinned_only": False,
     "tile_order": TILES.copy(),
     "hidden_tiles": [],
     "focused_tile": "metrics",
@@ -49,6 +58,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "mouse": True,
     "colour_mode": "auto",
     "watches": [],
+    "watch_index": 0,
     "events": [],
 }
 
@@ -83,7 +93,7 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
 
     if raw.get("version") != 1:
         error = "Unrecognised config version; only recognised settings were recovered"
-    for key in ("poll_interval", "stale_after", "history_seconds"):
+    for key in ("poll_interval", "stale_after", "history_seconds", "history_chart_seconds"):
         try:
             value = float(raw.get(key, cfg[key]))
             if value != value or value in (float("inf"), float("-inf")):
@@ -92,8 +102,10 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
                 cfg[key] = min(5.0, max(0.25, value))
             elif key == "stale_after":
                 cfg[key] = min(120.0, max(1.0, value))
-            else:
+            elif key == "history_seconds":
                 cfg[key] = int(min(86_400, max(30, value)))
+            else:
+                cfg[key] = int(min(86_400, max(10, value)))
         except (TypeError, ValueError, OverflowError):
             if key in raw:
                 error = error or f"Invalid {key}; its default is active"
@@ -111,6 +123,16 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
     for key in ("history_initialized", "cards_initialized", "chrome_hidden", "metric_bar_labels", "history_show_averages"):
         if isinstance(raw.get(key), bool):
             cfg[key] = raw[key]
+    if raw.get("sensor_sort") in SENSOR_SORTS:
+        cfg["sensor_sort"] = raw["sensor_sort"]
+    if raw.get("sensor_quality") in SENSOR_QUALITIES:
+        cfg["sensor_quality"] = raw["sensor_quality"]
+    if isinstance(raw.get("sensor_kind"), str) and len(raw["sensor_kind"]) <= 32:
+        cfg["sensor_kind"] = raw["sensor_kind"] or "all"
+    if isinstance(raw.get("sensor_pinned_only"), bool):
+        cfg["sensor_pinned_only"] = raw["sensor_pinned_only"]
+    if raw.get("history_x_axis") in ("samples", "time"):
+        cfg["history_x_axis"] = raw["history_x_axis"]
     try:
         cfg["history_columns"] = min(6, max(1, int(raw.get("history_columns", cfg["history_columns"]))))
     except (TypeError, ValueError, OverflowError):
@@ -272,8 +294,13 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
                 "below": float(row["below"]),
                 "duration": min(3600.0, max(0.0, duration)),
                 "active": row.get("active") is True,
+                "direction": "below" if row.get("direction") == "below" else "above",
+                "enabled": row.get("enabled") is not False,
                 "since": None,
             }
+            for key in ("unit", "kind"):
+                if isinstance(row.get(key), str) and len(row[key]) <= 32:
+                    item[key] = row[key]
             if all(math.isfinite(item[key]) for key in ("above", "below", "duration")) and item["above"] >= item["below"]:
                 clean_watches.append(item)
         except (KeyError, TypeError, ValueError, OverflowError):
@@ -287,17 +314,33 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
             value = float(event["value"])
             if not math.isfinite(value):
                 continue
-            clean_events.append({
+            item = {
                 "time": str(event.get("time", ""))[:40],
                 "watch": str(event.get("watch", ""))[:64],
                 "sensor": str(event.get("sensor", ""))[:64],
                 "label": str(event.get("label", ""))[:128],
                 "state": str(event.get("state", ""))[:16],
                 "value": value,
-            })
+            }
+            if isinstance(event.get("unit"), str) and len(event["unit"]) <= 32:
+                item["unit"] = event["unit"]
+            if event.get("direction") in ("above", "below"):
+                item["direction"] = event["direction"]
+            if event.get("source_mode") in ("live", "demo", "replay"):
+                item["source_mode"] = event["source_mode"]
+            for key in ("trigger", "rearm", "duration"):
+                try:
+                    if isinstance(event.get(key), bool):
+                        continue
+                    number = float(event[key])
+                    if math.isfinite(number) and (key != "duration" or 0 <= number <= 3600):
+                        item[key] = number
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+            clean_events.append(item)
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
-    cfg["events"] = clean_events[:256]
+    cfg["events"] = clean_events[:MAX_WATCH_EVENTS]
     cfg["version"] = 1
     return cfg, error
 
@@ -364,4 +407,8 @@ def save_config(state_dir: Path, config: dict[str, Any]) -> None:
             _replace_bytes(path.with_suffix(".json.bak"), previous)
     except (OSError, UnicodeError, TypeError, ValueError, RecursionError):
         pass
-    _replace_bytes(path, document.encode("utf-8"))
+    # JSON permits escaped surrogate code points. A damaged imported label can
+    # therefore survive loading even though it cannot be encoded literally as
+    # UTF-8. Escape just those code points so unrelated settings remain savable;
+    # ordinary Unicode labels stay human-readable and no data is substituted.
+    _replace_bytes(path, document.encode("utf-8", errors="backslashreplace"))

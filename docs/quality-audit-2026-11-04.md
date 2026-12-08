@@ -2,6 +2,8 @@
 
 Audit date: 4 November 2026. Baseline: [`7e4380dbfe5c0b2d44f3b6e194fb3aa0bafd1d49`](https://github.com/techrote/HWiNFOterm/commit/7e4380dbfe5c0b2d44f3b6e194fb3aa0bafd1d49), tree `e09d3a7afdcdfc4073d3d457767ecf6a9c0434d3`.
 
+This is the historical November audit. The [8 December delivery qualification](delivery-qualification-2026-12-08.md) records later hosted Windows/Linux execution, the repaired native Unicode input path and qualified portable delivery. The [current retention note](telemetry-retention.md) describes the added global sample and retired-metadata bounds. The limitations below describe the original repair checkpoint, not all subsequent improvements.
+
 ## Assessment
 
 The baseline is a useful, compact standard-library implementation with an explicit demo mode, a read-only HWiNFO adapter, local settings, and a substantial terminal workspace. Its eight existing tests passed, but they did not cover several important failure paths. The baseline repository had no CI workflow, Actions runs, releases, or pull requests at audit time.

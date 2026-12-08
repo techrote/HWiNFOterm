@@ -452,6 +452,60 @@ class HistoryContinuityTests(unittest.TestCase):
 
 
 class SourceProvenanceTests(unittest.TestCase):
+    def test_reader_selects_live_mode_before_accepting_any_samples(self):
+        store = TelemetryStore(source_mode="demo")
+        reader = ReaderThread(store, interval=0.25)
+        self.assertEqual(store.source_mode, "live")
+        self.assertEqual(store.status.state, "connecting")
+        self.assertFalse(reader.thread.is_alive())
+
+    def test_reader_rejects_populated_demo_or_replay_stores(self):
+        for mode in ("demo", "replay"):
+            with self.subTest(mode=mode):
+                store = TelemetryStore(source_mode=mode)
+                store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+                with self.assertRaises(ValueError):
+                    ReaderThread(store, interval=0.25)
+                self.assertEqual(store.source_mode, mode)
+
+    def test_attached_replay_clock_prevents_switching_an_empty_store(self):
+        store = TelemetryStore(source_mode="replay")
+        store.set_replay_clock(lambda: 0, lambda: 1000)
+        store.set_source_mode("replay")  # Same-mode selection is idempotent.
+        self.assertEqual(store.observation_time(), 1000)
+        for mode in ("live", "demo"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "replay timeline"):
+                store.set_source_mode(mode)
+        with self.assertRaisesRegex(ValueError, "replay timeline"):
+            ReaderThread(store, interval=0.25)
+        self.assertEqual(store.records, {})
+        self.assertEqual(store.source_mode, "replay")
+
+    def test_constructor_replay_clock_also_prevents_source_changes(self):
+        store = TelemetryStore(source_mode="replay", monotonic_clock=lambda: 0, wall_clock=lambda: 1000)
+        with self.assertRaisesRegex(ValueError, "replay timeline"):
+            store.set_source_mode("live")
+        self.assertEqual(store.source_mode, "replay")
+
+    def test_empty_completed_replay_cannot_change_source_mode(self):
+        store = TelemetryStore(source_mode="replay")
+        store.complete_replay()
+        store.set_source_mode("replay")
+        self.assertEqual(store.status.state, "replay_complete")
+        for mode in ("live", "demo"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "replay timeline"):
+                store.set_source_mode(mode)
+        self.assertEqual(store.source_mode, "replay")
+        self.assertEqual(store.status.sample_count, 0)
+
+    def test_invalid_poller_interval_does_not_change_an_empty_store_provenance(self):
+        for source_mode, cls in (("live", DemoThread), ("demo", ReaderThread)):
+            with self.subTest(poller=cls.__name__):
+                store = TelemetryStore(source_mode=source_mode)
+                with self.assertRaisesRegex(ValueError, "finite"):
+                    cls(store, interval=float("nan"))
+                self.assertEqual(store.source_mode, source_mode)
+
     def test_demo_stays_demo_through_ingest_failure_and_recovery(self):
         store = TelemetryStore(source_mode="demo")
         store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
