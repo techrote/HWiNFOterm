@@ -1,0 +1,83 @@
+{
+  "allocations": [
+    {
+      "file_budget_bytes": 1048576,
+      "labels": "ordinary ASCII",
+      "mapping_bytes": 316308,
+      "outcome": "fits",
+      "peak_additional_traced_bytes": 1001303,
+      "readings": 1000,
+      "returned_record_bytes": 232007,
+      "seconds_with_tracing": 0.025257265999243828
+    },
+    {
+      "file_budget_bytes": 1048576,
+      "labels": "ordinary ASCII",
+      "mapping_bytes": 3160308,
+      "outcome": "size",
+      "peak_additional_traced_bytes": 9511575,
+      "readings": 10000,
+      "returned_record_bytes": null,
+      "seconds_with_tracing": 0.28158883399737533
+    },
+    {
+      "file_budget_bytes": 1048576,
+      "labels": "ordinary ASCII",
+      "mapping_bytes": 31600308,
+      "outcome": "size",
+      "peak_additional_traced_bytes": 48597762,
+      "readings": 100000,
+      "returned_record_bytes": null,
+      "seconds_with_tracing": 0.7498566740032402
+    },
+    {
+      "file_budget_bytes": 1048576,
+      "labels": "127-byte Latin-1",
+      "mapping_bytes": 31600308,
+      "outcome": "size",
+      "peak_additional_traced_bytes": 48596886,
+      "readings": 100000,
+      "returned_record_bytes": null,
+      "seconds_with_tracing": 0.46362596900144126
+    }
+  ],
+  "created_at_utc": "2026-12-08T05:58:27.213903+00:00",
+  "method": "Parser-accepted synthetic packed mappings; no native Windows or live HWiNFO access. Allocation begins before sorted row dictionaries/encoding and excludes the existing Snapshot. Traced timing is not throughput; traced allocation is not RSS. Throughput excludes input construction and validates canonical JSON bytes.",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+  "result": "pass",
+  "runner_sha256": "6579e9d81b486696e0432c4b2bb3951f82bdb5e0ceb6f489607c64fd35a86aa1",
+  "source": {
+    "commit": "66c5a72be3fc456bbb40639dc65e9586fdb40262",
+    "dirty": false,
+    "sessions_sha256": "cd4a3894821723ae7d043bcb4153c52ceaf2a5a7bc7d68e6136addf3caa6edd4",
+    "tree": "bed8454a664db0e7283a60da25f12264dddd8ed7"
+  },
+  "source_unchanged_during_measurement": true,
+  "throughput": [
+    {
+      "canonical_bytes_equal": true,
+      "labels": "ordinary ASCII",
+      "median_seconds_without_tracing": 0.0020016410016978625,
+      "readings": 1000,
+      "record_bytes": 232007,
+      "repetitions": 15
+    },
+    {
+      "canonical_bytes_equal": true,
+      "labels": "127-byte Latin-1",
+      "median_seconds_without_tracing": 0.003081052997004008,
+      "readings": 1000,
+      "record_bytes": 1818007,
+      "repetitions": 15
+    },
+    {
+      "canonical_bytes_equal": true,
+      "labels": "ordinary ASCII",
+      "median_seconds_without_tracing": 0.020803423001780175,
+      "readings": 10000,
+      "record_bytes": 2329007,
+      "repetitions": 15
+    }
+  ]
+}

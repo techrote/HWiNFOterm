@@ -106,7 +106,7 @@ Tile and chart resize gestures preview their geometry and commit on mouse releas
 
 Cards and Recent remain usable at 40×10 with compact current values, explicit source/missing states and a sparkline. The Recent toolbar retains the active group name in that narrow layout.
 
-`F2` hides or reveals the title, tabs, source row and footer. Current values continue to identify stale, unavailable or missing readings when the header is hidden. `Ctrl+P` opens the searchable command palette; `?` opens help.
+`F2` collapses or reveals the full title, tabs, source row and footer. A compact source and health marker remains visible, and current values continue to identify stale, unavailable or missing readings. `Ctrl+P` opens the searchable command palette; `?` opens help.
 
 Bracketed clipboard paste inserts text into the active search or editable field without interpreting its embedded characters as dashboard shortcuts. Outside an editable field it is ignored. An oversized paste is rejected as a whole. Theme and palette lists support `Home`, `End` and wheel navigation; the Recent group manager also supports `PageUp` and `PageDown`, including in compact terminals.
 

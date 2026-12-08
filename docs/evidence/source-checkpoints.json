@@ -91,6 +91,18 @@
       "remote": "e4f4330febfa175e9d28a9c936d024b87b2f2ef2",
       "tree": "487c54b2621cccfefa14469eb169d7c8bfefd1f0",
       "purpose": "Real terminal collection paging and visible keyboard action targets"
+    },
+    {
+      "local": "c22485211398125ebc88e7f956b0d14d92141626",
+      "remote": "c94dac4deca4078d4bc7eac0bd1aaeb7016f8bb7",
+      "tree": "9ba67fd1d889136f55c6a996a4caef1206c9f8ae",
+      "purpose": "Recording encoding allocation and elapsed-time comparison before bounded encoding"
+    },
+    {
+      "local": "66c5a72be3fc456bbb40639dc65e9586fdb40262",
+      "remote": "b2d04d231580acf61906a0d6ef7071b7d092e0c5",
+      "tree": "bed8454a664db0e7283a60da25f12264dddd8ed7",
+      "purpose": "Recording encoding allocation and elapsed-time comparison after bounded encoding"
     }
   ]
 }

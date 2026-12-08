@@ -13,6 +13,7 @@ tests each published pull-request head independently.
 | Windows/Linux delivery | [Hosted delivery qualification](delivery-qualification-2026-12-08.md) | Python 3.11/3.14, real Windows mappings and mutexes, cross-process publication, Unicode and paste, terminal restoration, exact portable application and wheel parity |
 | Private Windows runtime | [Standalone delivery and evidence](windows-standalone.md) | Actual pinned CPython execution with system Python off PATH, module origins, five private reader fixtures and a 60-second/1,000-reading native console load; independently verified downloads and byte-identical Linux rebuilds |
 | Recording file budget | [Real-clock portable capture](recording-budget-qualification.md) | Actual 1 MiB size stop after 776 fresh demo snapshots; complete JSONL prefix, preserved timing/selection, matching summary and 4,656 CSV rows |
+| Recording encoding allocation | [Allocation/encoding-time comparison](recording-encoding-qualification.md) | Same runner and clean unchanged input trees; 100,000 expanded-label readings used 88.2% less additional traced allocation on size refusal, with documented ordinary-record encoding overhead |
 | Parser and concurrency | [Initial telemetry report](evidence/telemetry-initial-qualification-2026-12-08.json) | 50,000 parser mutations compared with the previous reliability candidate; 21,250 interleaved ingest, display, settings and interruption operations |
 | History capacity | [Retention analysis](telemetry-retention.md) and [budget measurements](evidence/telemetry-history-budgets-2026-12-08.json) | Fair per-reading allocation at several explicit total budgets; actual retained time spans and measured Python allocation tradeoffs |
 | Headless source tracking | [Allocation comparison](evidence/telemetry-history-disabled-2026-12-08.json) | 1,000 readings across 1,900 input polls; zero retained chart samples for recording, with current values and freshness preserved |
@@ -20,7 +21,7 @@ tests each published pull-request head independently.
 | Replay/source semantics | [Independent event-prefix oracle](session-semantics-qualification.md) | 514 traces, 50,936 playback updates and 201,536 per-reading history comparisons, including nonfresh reads, recovery, gaps and final state |
 | Session statistics | [Independent statistics report](qualification/session-statistics-2026-12-08.json) | 1,000 cases, 60,184 events and 11,997 series; exact count/extrema/coverage checks and a largest observed mean difference of about 3.41×10⁻¹³ |
 | Redraw cost | [Reproducible terminal comparison](redraw-performance.md) | Identical 1,000-reading terminal workloads at two public checkpoints, including equal provider update/notification counts and restored terminal state |
-| Real-time terminal endurance | [Completed 30-minute run](evidence/pty-soak-1800s-758debe.json) | 882 input actions, 106 resizes and injected source outages; approximately 64.4 MiB peak RSS, three open descriptors and successful exit/restoration |
+| Real-time terminal endurance | [Completed 30- and 90-minute runs](terminal-endurance-qualification.md) | The later frozen-source run completed 2,646 actions and 317 resizes; all 179 periodic samples stayed within bounds, with 67.52 MiB maximum sampled RSS, three descriptors and verified exit/restoration |
 | Compact interaction | [Cards, Recent and dedicated History witnesses](compact-views-qualification.md) | Initial 24-frame collection check and 48-frame follow-up from real 40×10 terminals, including synthetic live styling, demo, actual replay, history gaps and zoom, missing slots, full/hidden chrome and restored terminal state |
 | Keyboard workflows | [Dialog and navigation witness](dialog-workflow-qualification.md) | 58 real terminal frames at 40×10 and 100×30; exact long-key assignment and filter persistence, validation/correction, hidden chrome, command/card picker paging and complete Help traversal |
 | Pointer transactions | [Resize and background-save witness](pointer-workflow-qualification.md) | 19 real terminal frames; SGR mouse gestures, dialogs, focus events, physical resize, unrelated watch-event saves during a preview, cancellation and explicit release commits |
@@ -37,8 +38,11 @@ universal speed claim.
 The redraw comparison reduced measured CPU time by 88.3% for its frozen source
 and 81.8% for its active source. These are short, synthetic POSIX checkpoint
 comparisons with the limitations documented alongside the raw reports.
-Allocation-tracing results measure retained Python allocations, not whole-process
-RSS; simulated replay time is not a substitute for real elapsed endurance time.
+Allocation-tracing results measure the Python allocations named by each report,
+not whole-process RSS. The recording-encoding comparison measures peak additional
+allocation and separately reports untraced encoding times; retention reports measure
+retained allocation. Simulated replay time is not a substitute for real elapsed
+endurance time.
 
 ## Exact source snapshots
 
@@ -70,6 +74,8 @@ The complete machine-readable mapping is
 | Pointer preview transactions | `15231c8d2212` | [`e840d4109886`](https://github.com/techrote/HWiNFOterm/commit/e840d410988639a91b0c2a99fbe73d4892a91c14) |
 | Later 90-minute terminal campaign input | `3653f46cff87` | [`3c9cc6f00d1f`](https://github.com/techrote/HWiNFOterm/commit/3c9cc6f00d1fe1352623b7aaee538d53a3cd0c51) |
 | Collection paging and action targets | `91e71d7f1793` | [`e4f4330febfa`](https://github.com/techrote/HWiNFOterm/commit/e4f4330febfa175e9d28a9c936d024b87b2f2ef2) |
+| Recording encoding before | `c22485211398` | [`c94dac4deca4`](https://github.com/techrote/HWiNFOterm/commit/c94dac4deca4078d4bc7eac0bd1aaeb7016f8bb7) |
+| Recording encoding after | `66c5a72be3fc` | [`b2d04d231580`](https://github.com/techrote/HWiNFOterm/commit/b2d04d231580acf61906a0d6ef7071b7d092e0c5) |
 
 For example, to repeat the archived semantics campaign in an isolated checkout:
 
@@ -106,10 +112,10 @@ evidence, without a passing result:
   stopped; final exit status, termination cause and terminal restoration are
   unknown. These observations do not constitute a completed two-hour run.
 
-None is counted as completed endurance qualification. A subsequent 90-minute
-campaign uses the archived `3653f46` source, a separate temporary reporting
-volume and explicit execution-session heartbeat checks. Its result is added
-only after verified completion.
+None is counted as completed endurance qualification. The subsequent
+[90-minute campaign](terminal-endurance-qualification.md) completed successfully
+on archived `3653f46`, with verified exit and terminal restoration. It used a
+separate temporary reporting volume and execution-session heartbeat checks.
 
 ## Acceptance boundary
 

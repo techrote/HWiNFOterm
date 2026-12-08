@@ -47,7 +47,7 @@ The accompanying `portable-qualification.json` or `standalone-qualification.json
 - The Recent tab shows history-only metric cards in 1–6 columns. Drag the chart/readout divider to resize that metric's plot width; drag its bottom-right corner to change chart height. Column gutters resize all cards in a column. Cards stack independently so a short chart does not leave a tall empty row. Create, rename, and delete metric groups; toggle recent metrics into a group and switch between groups.
 - The Cards tab starts with a copy of the Recent list, then keeps its own sensor assignments, card order, column count, and column widths. Click a card and type to search the live catalog with autocomplete; drag cards to reorder them and double-right-click to remove one.
 - Cards also supports keyboard addition, reassignment, removal and reordering. Missing readings keep an editable placeholder, and keyboard navigation follows off-screen selections.
-- Hide the title, tabs, Cards controls, source status, and footer with `F2` or the header button; the display expands to use those rows. A fixed top-left button switches between `HIDE` and `SHOW`.
+- Collapse the full title, tabs, Cards controls, source row and footer with `F2` or the header button; the display expands to use those rows while retaining a compact source and health marker. A fixed top-left button switches between `HIDE` and `SHOW`.
 - Set each tracked metric's history chart height from 1–8 rows with `,` and `.` and cycle its Block (default), Stem, or Point presentation with `;`. Settings persist per metric.
 - History charts include a slim right-side readout for the visible Y-axis peak and recorded maximum. Press `A` on History, Recent, Cards, or the focused dashboard History tile to show or hide 1-minute and 5-minute rolling averages; averages appear after each full window has been collected.
 - History colours map each chart's current visible value range across the full theme LUT, independently of chart height.
@@ -134,7 +134,7 @@ Omit `--require-clean` for a local development build; its manifest and filename 
 | `1`–`6`, `?` | Dashboard, Sensors, History, Alerts, Theme, Source, Help |
 | `7` | Recent History grid |
 | `8` | Cards |
-| `F2` | Hide or reveal the header and source status |
+| `F2` | Collapse or reveal the full header; a compact source and health marker remains visible |
 | `F3` | Open monitor/display settings; Enter or Ctrl+S applies, Escape cancels |
 | `F4` | Pause or resume recorded playback; Source also provides speed and Restart controls |
 | `Ctrl+R` | Retry the live source immediately |

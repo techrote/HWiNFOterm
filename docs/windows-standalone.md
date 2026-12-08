@@ -140,6 +140,43 @@ manual Windows Terminal or live HWiNFO acceptance.
 
 ## Completed qualification
 
+The latest application-source checkpoint preserved here is
+[`b6b0d0125a7927ce94b7868f699b1ec32f4c7bff`](https://github.com/techrote/HWiNFOterm/commit/b6b0d0125a7927ce94b7868f699b1ec32f4c7bff),
+Git tree `bed8454a664db0e7283a60da25f12264dddd8ed7`.
+[Quality run 47998551496](https://github.com/techrote/HWiNFOterm/actions/runs/47998551496)
+passed all six jobs; both Windows source jobs completed 696 tests with three
+platform-specific skips.
+
+The complete [standalone report](evidence/standalone-qualification-b6b0d01.json)
+and [portable report](evidence/portable-qualification-b6b0d01.json) retain the
+actual native results. The private reader passed all five required fixtures.
+The bundled 1,000-reading console workload ran for 60.024 seconds with 75 input
+actions, nine resizes, 228 fresh snapshots and five interruptions. Peak private
+commit was 51,683,328 bytes and the maximum sampled handle count was 117;
+terminal modes were restored and the worker stopped.
+
+The [independent download witness](evidence/standalone-download-b6b0d01.json)
+checks the public Git tree, all 16 application modules and remaining portable
+payloads, both artifact wrappers, every upstream runtime file, and the exact
+application/interpreter identities in the native reports. Linux headless and
+wheel checks passed, and the published build recipes reproduced identical
+Windows application ZIP bytes. Earlier measured checkpoints remain below to
+show when each qualification path was first established.
+
+| Qualified application ZIP | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Windows x64 standalone | 25,004,380 | `a3ac76a79b28a5e65f1de9048e9677de74b5ae894fbea74a97ab9e7e4cd44c2a` |
+| Small Python-required portable | 538,376 | `7714597b291070b6a5f6f17b377754148b01adb376cc1ee10460bc3f4be56551` |
+
+The standalone GitHub wrapper is 12,727,351 bytes with SHA-256
+`00b84dc30631f233dcd41f5056bea2ca444316917c847143ce36cd5721169c76`.
+The full witness also records wheel and zipapp digests and separates original
+CRLF hosted-report bytes from the compact LF copies checked into this repository.
+All JSON values are retained; the original indented artifact reports were also
+reconstructed byte for byte from those values before the copies were compacted.
+
+### First bundled-runtime baseline
+
 The first completed native qualification is [Quality run 47986589397](https://github.com/techrote/HWiNFOterm/actions/runs/47986589397),
 with all six jobs passing on 8 December 2026. Its source is
 [`8ab2d5e811bac914d930748e3836f10b45cedaef`](https://github.com/techrote/HWiNFOterm/commit/8ab2d5e811bac914d930748e3836f10b45cedaef),
@@ -175,7 +212,7 @@ their own qualification report and must pass the workflow again. Actions
 artifacts have a 30-day retention period; the checked-in evidence and pinned
 reproduction inputs preserve the result after the hosted download expires.
 
-## Packaged reader and load checkpoint
+### Packaged reader and load checkpoint
 
 [Quality run 47990491317](https://github.com/techrote/HWiNFOterm/actions/runs/47990491317)
 completed all six jobs successfully for
@@ -240,7 +277,7 @@ The executable's digest remains the pinned upstream value. Native execution
 occurred in the hosted Windows job; independent Linux inspection and rebuilding
 do not claim to execute the Windows interpreter.
 
-## Qualification after freezing console inputs
+### Qualification after freezing console inputs
 
 [Quality run 47995949647](https://github.com/techrote/HWiNFOterm/actions/runs/47995949647)
 passed all six jobs for
