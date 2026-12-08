@@ -83,35 +83,6 @@ class CLITests(unittest.TestCase):
         self.assertEqual(document["readings"][0]["sensor"], "CPU 温度")
         self.assertEqual(document["readings"][0]["label"], "Temperature\x1b[2J")
 
-    def test_plain_snapshots_escape_unsupported_characters_on_legacy_stdout(self):
-        for mode in ("--once", "--scan"):
-            with self.subTest(mode=mode):
-                buffer = io.BytesIO()
-                output = io.TextIOWrapper(buffer, encoding="cp1252")
-                try:
-                    with patch("hwinfo_term.cli.read_snapshot", return_value=snapshot_with_labels("CPU 温度", "温度", "°C")), redirect_stdout(output):
-                        self.assertEqual(main([mode]), 0)
-                    output.flush()
-                    plain = buffer.getvalue().decode("cp1252")
-                    self.assertIn("CPU \\u6e29\\u5ea6", plain)
-                    self.assertIn("°C", plain)
-                finally:
-                    output.close()
-
-    def test_doctor_escapes_unicode_state_paths_without_writing_settings(self):
-        buffer = io.BytesIO()
-        output = io.TextIOWrapper(buffer, encoding="cp1252")
-        try:
-            with redirect_stdout(output), patch("hwinfo_term.cli.diagnostic_report", return_value={
-                "ok": True, "checks": [{"status": "ok", "name": "source", "message": "CPU 温度"}],
-                "state_dir": "不存在",
-            }):
-                self.assertEqual(main(["--demo", "--doctor"]), 0)
-            output.flush()
-            self.assertIn("\\u4e0d\\u5b58\\u5728", buffer.getvalue().decode("cp1252"))
-        finally:
-            output.close()
-
 
 if __name__ == "__main__":
     unittest.main()

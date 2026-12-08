@@ -13,7 +13,7 @@ from collections import deque
 from dataclasses import dataclass, field, replace
 from typing import Callable
 
-from .hwinfo import Reading, SharedMemoryError, Snapshot, read_snapshot
+from .hwinfo import ReadRecoveryGuard, Reading, SharedMemoryError, Snapshot, read_snapshot
 
 
 MAX_HISTORY_PER_SENSOR = 1_800
@@ -90,6 +90,7 @@ class TelemetryStore:
         self.status = SourceStatus()
         self._last_readings: dict[str, Reading] | None = None
         self._source_error: str | None = None
+        self._source_stale_message: str | None = None
         self._history_clocks: dict[str, deque[float]] = {}
         self._history_runs: dict[str, deque[int]] = {}
         self._continuous_samples: dict[str, int] = {}
@@ -136,7 +137,7 @@ class TelemetryStore:
         with self.lock:
             if mode == self._source_mode:
                 return
-            if self.status.sample_count or self._source_error:
+            if self.status.sample_count or self._source_error is not None or self._source_stale_message is not None:
                 raise ValueError("source mode must be selected before reading samples")
             self._source_mode = mode
             self.status.state = {"live": "connecting", "demo": "demo", "replay": "replay"}[mode]
@@ -166,7 +167,7 @@ class TelemetryStore:
         with self.lock:
             if self.source_mode != "replay":
                 raise ValueError("a replay clock requires replay source mode")
-            if self.status.sample_count or self._source_error or self._replay_completed_clock is not None:
+            if self.status.sample_count or self._source_error is not None or self._source_stale_message is not None or self._replay_completed_clock is not None:
                 raise ValueError("replay clocks must be selected before reading samples")
             self._clock = clock
             self._wall_clock = wall_clock
@@ -196,12 +197,18 @@ class TelemetryStore:
             if self.source_mode != "replay":
                 raise ValueError("only a replay store can complete replay")
             if self._replay_completed_clock is None:
-                self._replay_completed_clock = self._clock()
-                self._replay_completed_wall = self._wall_clock()
+                clock, now = self._clock(), self._wall_clock()
+                # EOF is itself a time advance. Even if the UI did not draw
+                # during a long final idle interval, old samples remain stale.
+                self._refresh_stale_locked(now, clock)
+                self._replay_completed_clock = clock
+                self._replay_completed_wall = now
             self.status.state = "replay_complete"
             self.status.message = message or (
                 f"RECORDED DATA · replay ended unavailable: {self._source_error}"
-                if self._source_error
+                if self._source_error is not None
+                else "RECORDED DATA · replay ended with stale readings"
+                if self._stale_interruption
                 else "RECORDED DATA · replay complete; values are historical"
             )
 
@@ -226,7 +233,10 @@ class TelemetryStore:
         observed_at: float | None = None,
         *,
         monotonic_at: float | None = None,
+        recorded_fresh: bool | None = None,
     ) -> bool:
+        if recorded_fresh is not None and (self.source_mode != "replay" or not isinstance(recorded_fresh, bool)):
+            raise ValueError("recorded_fresh must be a boolean on a replay source")
         now = _finite_number(observed_at if observed_at is not None else self._wall_clock(), "observation time")
         clock = _finite_number(monotonic_at if monotonic_at is not None else self._clock(), "monotonic time")
         with self.lock:
@@ -248,7 +258,9 @@ class TelemetryStore:
                 self._next_expiry_clock = -math.inf
                 self._next_expiry_wall = -math.inf
             self._last_ingest_wall = now
-            changed = self.status.poll_time != snapshot.poll_time or snapshot.readings != self._last_readings
+            changed = (
+                self.status.poll_time != snapshot.poll_time or snapshot.readings != self._last_readings
+            ) if recorded_fresh is None else recorded_fresh
             self.status.last_read = now
             self.status.last_read_monotonic = clock
             self._source_error = None
@@ -261,6 +273,7 @@ class TelemetryStore:
                 # make its dict immutable to the caller.
                 self._last_readings = dict(snapshot.readings)
                 self._stale_interruption = False
+                self._source_stale_message = None
                 self._maintain_locked(now, clock)
                 self._prepare_catalogue_locked(snapshot.readings, now, clock)
                 for key, raw_reading in snapshot.readings.items():
@@ -343,6 +356,24 @@ class TelemetryStore:
                 self._continuous_samples[key] = 0
             self._maintain_locked(at, clock)
 
+    def source_stale(self, message: str) -> None:
+        """Record an available source whose values are explicitly stale.
+
+        This is distinct from losing access to the provider. A later unchanged
+        read, or replay completion, cannot silently make those values fresh.
+        """
+        with self.lock:
+            self._source_error = None
+            self._source_stale_message = message
+            if not self._stale_interruption:
+                self.status.interruption_count += 1
+            self._stale_interruption = True
+            self.status.state = "stale"
+            self.status.message = message
+            for key in self._continuous_samples:
+                self._continuous_samples[key] = 0
+            self._maintain_locked(None, self._clock())
+
     def notify_update(self, callback: Callable[[], None] | None) -> None:
         """Notify an observer without confusing its failure with source loss.
 
@@ -377,7 +408,7 @@ class TelemetryStore:
                 for key in self._continuous_samples:
                     self._continuous_samples[key] = 0
             self.status.state = "stale"
-            self.status.message = (
+            self.status.message = self._source_stale_message or (
                 "Recorded session has no fresh sample" if self.source_mode == "replay"
                 else "Synthetic demo readings have stopped updating" if self.source_mode == "demo"
                 else "HWiNFO readings have stopped updating"
@@ -402,8 +433,8 @@ class TelemetryStore:
                 return "missing"
             if self._source_error is not None:
                 return "unavailable"
-            if self._replay_completed_clock is None and (
-                self._stale_interruption or self.sample_age(record, now) >= self.stale_after
+            if self._stale_interruption or (
+                self._replay_completed_clock is None and self.sample_age(record, now) >= self.stale_after
             ):
                 return "stale"
             return "historical" if self.source_mode == "replay" else "good"
@@ -543,6 +574,7 @@ class ReaderThread:
         self.on_update = on_update
         self.stop_event = threading.Event()
         self._wake_event = threading.Event()
+        self._read_guard = ReadRecoveryGuard()
         self.thread = threading.Thread(target=self._run, daemon=True, name="hwinfo-reader")
 
     def start(self) -> None:
@@ -568,7 +600,7 @@ class ReaderThread:
             self._wake_event.clear()
             started = time.monotonic()
             try:
-                snapshot = read_snapshot()
+                snapshot = self._read_guard.read(read_snapshot)
                 self.store.ingest(snapshot)
                 failures = 0
             except SharedMemoryError as exc:

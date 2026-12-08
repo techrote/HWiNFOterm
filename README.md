@@ -4,53 +4,36 @@ A Windows Terminal-first live hardware dashboard for HWiNFO Shared Memory Suppor
 
 ## Start
 
-Install Python 3.11 or newer, extract or clone this project, and open PowerShell in its folder:
+Open PowerShell in this folder and install the local package:
 
 ```powershell
+.\setup.ps1
 .\Start-HWiNFOterm.cmd
 ```
 
-The launcher runs directly from this checkout with no pip installation, internet access or administrator rights. It prefers a usable local `.venv`, then tries the Windows Python launcher and `python`. To preview without HWiNFO, append `--demo`. On any supported platform, `python hwinfo-term.py --demo` starts the same application.
-
-If you prefer an installed `hwinfo-term` command, the optional `.\setup.ps1` creates a virtual environment and installs the package. That installation may need internet access for Python build tools; direct launch and the portable package do not.
-
 Before starting HWiNFOterm, open HWiNFO's Sensors window and enable **Shared Memory Support**. The TUI starts in live HWiNFO mode. If the mapping is absent, inactive, or stops updating, it reports that state; it never fills the dashboard with synthetic readings unless `--demo` was explicitly requested.
 
-HWiNFOterm needs Python 3.11 or newer and a Windows Terminal session for live interactive monitoring. It uses the Python standard library and Windows shared-memory APIs; HWiNFO is not bundled. Demo mode and offline operations also run on Linux.
-
-### Portable evaluator
-
-A successful [Quality workflow](https://github.com/techrote/HWiNFOterm/actions/workflows/quality.yml) publishes a `HWiNFOterm-portable-<commit>` artifact. Download it, extract the contained `HWiNFOterm-…-portable.zip`, and run `Start-HWiNFOterm.cmd` from the fully extracted folder. **Python 3.11 or newer is still required**; this package includes the application, not an interpreter or HWiNFO. Its `hwinfo-term.pyz` is also directly runnable with Python.
-
-The archive includes a SHA-256 manifest of every application module and payload file. The accompanying checksum file identifies the outer ZIP, and `portable-qualification.json` reports execution against that exact artifact. The source commit, tree and modified-checkout status are explicit; CI builds require a clean checkout. Package checks exercise demo and launcher paths and do not imply acceptance against a live HWiNFO installation.
+HWiNFOterm needs Python 3.11 or newer and a Windows Terminal session. It uses the Python standard library and Windows shared-memory APIs; HWiNFO is not bundled.
 
 ## Features
 
 - Live HWiNFO sensor catalog with stable sensor/instance/reading keys, units, type, current value, and the provider's minimum, maximum, and average values.
-- Search with words, quoted phrases, exclusions and `sensor:` / `label:` / `kind:` / `unit:` / `key:` fields; combine type, availability and pinned-only filters. Sort by category, device, label or descending values grouped by unit.
 - Four persistent dashboard tiles for key metrics, a searchable sensor list, recent history, and threshold watches.
 - Pin readings to the metrics tile; double-click a catalog row to add it; double-right-click a metric to remove it.
 - Double-click a live metric to add it to Recent History, then double-right-click its history row to remove it. `B` toggles metric title/value labels inside the bars.
 - The Recent tab shows history-only metric cards in 1–6 columns. Drag the chart/readout divider to resize that metric's plot width; drag its bottom-right corner to change chart height. Column gutters resize all cards in a column. Cards stack independently so a short chart does not leave a tall empty row. Create, rename, and delete metric groups; toggle recent metrics into a group and switch between groups.
 - The Cards tab starts with a copy of the Recent list, then keeps its own sensor assignments, card order, column count, and column widths. Click a card and type to search the live catalog with autocomplete; drag cards to reorder them and double-right-click to remove one.
-- Cards also supports keyboard addition, reassignment, removal and reordering. Missing readings keep an editable placeholder, and keyboard navigation follows off-screen selections.
 - Hide the title, tabs, Cards controls, source status, and footer with `F2` or the header button; the display expands to use those rows. A fixed top-left button switches between `HIDE` and `SHOW`.
 - Set each tracked metric's history chart height from 1–8 rows with `,` and `.` and cycle its Block (default), Stem, or Point presentation with `;`. Settings persist per metric.
 - History charts include a slim right-side readout for the visible Y-axis peak and recorded maximum. Press `A` on History, Recent, Cards, or the focused dashboard History tile to show or hide 1-minute and 5-minute rolling averages; averages appear after each full window has been collected.
 - History colours map each chart's current visible value range across the full theme LUT, independently of chart height.
-- Choose observation-based Samples charts or elapsed-time bins with `Z`, and zoom the Time span with `{` / `}`. Time bins retain brief min/max spikes, leave missing intervals empty and mark explicit source interruptions with `!`.
-- Add Above or Below hysteresis watches with separate trigger and rearm values and an optional continuous duration. Edit or pause existing watches; fan watches default to Below. Pending durations restart after source interruptions or missed observations; active watches retain their state until a fresh reading reaches the rearm threshold. Unit or reading-kind changes require review before evaluation resumes. Watch state and a bounded event log persist locally.
+- Add hysteresis watches with separate trigger and rearm values and an optional continuous duration. Pending durations restart after below-trigger samples, source interruptions, or missed observations; active watches retain their state until a fresh reading reaches the rearm threshold. Watch state and a bounded event log persist locally.
 - Reorder, hide, restore, focus, and maximize tiles. Drag the one-cell split dividers or adjust them from the keyboard. Small terminals switch to a focused-tile view.
 - A command palette exposes application actions to both keyboard and pointer users. Clickable tabs, tile controls, sensor rows, modal actions, SGR mouse support, and local wheel scrolling are available in Windows Terminal.
-- `F3` exposes polling, stale detection, history, colour, ASCII and mouse settings in a transactional panel; changes apply while monitoring. `Ctrl+R` requests an immediate live source retry.
 - Declarative semantic themes, including Cyberwave and Corrosion, deterministic colour-depth fallback, ASCII mode, monochrome mode, and a LUTEXskin-inspired 256-entry palette composer with anchor stops, sRGB/linear interpolation, cyclic palettes, exact hex editing, and seeded variation. The theme LUT colours metric bars and recent-history charts.
-- One-shot CLI reads, exact sensor selection and read-only startup diagnostics for scripts and troubleshooting. Synthetic sample data is available only with the explicit `--demo` option.
-- Bounded JSONL recordings retain observations and source outages. Replay them at adjustable speed, inspect per-reading extrema/means/coverage and final source state without the TUI, and export spreadsheet-safe CSV. Replay is always historical, uses a separate default settings directory and never evaluates live watches.
-- Deterministic portable application ZIPs include exact-source manifests and SHA-256 checksums. No pip installation is needed to run them with Python 3.11 or newer.
+- One-shot CLI reads for scripts and troubleshooting. Synthetic sample data is available only with the explicit `--demo` option.
 
 ## Commands
-
-These examples use the installed `hwinfo-term` command. From a source checkout or portable folder, replace `hwinfo-term` with `.\Start-HWiNFOterm.cmd`; after optional setup, `.\.venv\Scripts\hwinfo-term.exe` also works without activating the virtual environment.
 
 ```powershell
 # Run the interactive dashboard
@@ -67,24 +50,9 @@ hwinfo-term --demo
 
 # Use ASCII and disable mouse input
 hwinfo-term --ascii --no-mouse
-
-# Diagnose source, settings and terminal without writing configuration
-hwinfo-term --doctor --json
-
-# Record five minutes of live observations, including source errors
-hwinfo-term --record captures/session.jsonl --duration 300
-
-# Validate and summarize a recording, then play it at four times normal speed
-hwinfo-term --replay captures/session.jsonl --summary --json
-hwinfo-term --replay captures/session.jsonl --speed 4
-
-# Export recorded readings and outage rows to a new CSV
-hwinfo-term --replay captures/session.jsonl --export-csv captures/session.csv
 ```
 
 The scan and one-shot modes can run without an interactive terminal. They still require HWiNFO's shared-memory mapping unless `--demo` is supplied.
-
-Recording, diagnostics, session summaries and CSV export also run without an interactive terminal. `--replay` reads a file without contacting HWiNFO. Recording and export refuse to replace existing files; `--samples` bounds polling attempts including failures, and `--duration` bounds elapsed recording time. See the [monitoring and session guide](docs/monitoring-guide.md) for practical workflows, source-quality semantics, filter examples and exit codes.
 
 ## Development checks
 
@@ -98,17 +66,7 @@ py -3 -m compileall -q src tests
 
 To smoke-check the interactive screen without HWiNFO, run `py -3 -m hwinfo_term --demo` and press `Q` to quit.
 
-The [Quality workflow](.github/workflows/quality.yml) installs the package and runs the suite on Windows and Linux with Python 3.11 and 3.14. Windows integration tests use isolated, real named mappings and mutexes to exercise the reader's Win32 API path; launcher qualification includes paths containing spaces and shell punctuation. They do not require HWiNFO and do not establish live-provider compatibility. Installed-package checks run outside the checkout with isolated Python so local source cannot mask a packaging error. See the [quality audit and acceptance notes](docs/quality-audit-2026-11-04.md) for the repaired defects and remaining native acceptance checks.
-
-Build the portable evaluator with the standard library alone:
-
-```powershell
-py -3 scripts/build_portable.py --require-clean
-$archive = (Get-ChildItem dist/*-portable.zip).FullName
-py -3 scripts/verify_portable.py $archive --report dist/portable-qualification.json
-```
-
-Omit `--require-clean` for a local development build; its manifest and filename mark uncommitted source explicitly. Build outputs go to `dist/`. Repeated builds of identical source and Git identity produce byte-identical ZIPs, with fixed timestamps, deterministic member order and no compression-library dependency. Local settings, recordings, tests and bytecode are excluded from the application bundle.
+The [Quality workflow](.github/workflows/quality.yml) installs the package and runs the suite on Windows and Linux with Python 3.11 and 3.14. Five Windows-only integration tests use isolated, real named mappings and mutexes to exercise the reader's Win32 API path. They do not require HWiNFO and do not establish live-provider compatibility. See the [quality audit and acceptance notes](docs/quality-audit-2026-11-04.md) for the repaired defects and remaining native acceptance checks.
 
 ## Controls
 
@@ -118,25 +76,17 @@ Omit `--require-clean` for a local development build; its manifest and filename 
 | `7` | Recent History grid |
 | `8` | Cards |
 | `F2` | Hide or reveal the header and source status |
-| `F3` | Open monitor/display settings; Enter or Ctrl+S applies, Escape cancels |
-| `Ctrl+R` | Retry the live source immediately |
 | `Ctrl+P` | Search every command |
 | `Tab`, `M`, `H`, `R`, `V` | Focus, maximize, hide, restore all, move a tile |
 | `[`, `]`, `-`, `=` | Resize dashboard splits |
 | `/`, `P`, `W`, `X` | Filter sensors, pin a sensor, add a watch, remove a watch |
-| `S`, `K`, `O`, `L`, `Ctrl+L` | On Sensors: sort, type filter, pinned-only, availability filter, clear filters |
-| `Enter`, `Space` | On Alerts: edit the selected watch, pause or resume it |
 | `B` | Toggle titles and values inside metric bars |
 | `G` | Manage Recent History metric groups (on the Recent tab) |
 | `←`, `→`, `[`, `]` | Change history group and grid columns (on the Recent tab); drag gutters to resize column widths |
 | `,`, `.` | Reduce or increase the selected history chart's height (1–8 rows) on Recent, Cards, or the focused dashboard history tile |
 | `;` | Cycle the selected history chart through Block, Stem, and Point styles |
 | `A` | Show or hide 1-minute and 5-minute averages in history chart readouts |
-| `Z`, `{`, `}` | Switch Samples/Time history axis, shorten/lengthen the Time span |
-| `Insert`, `Delete` | Track the selected reading in Recent, remove a focused Metrics or History entry |
 | Mouse on Cards | Click a card to assign a sensor with autocomplete; drag to reorder; double-right-click to remove |
-| `N`, `Enter`, `Delete`, `Ctrl+Up/Down` | On Cards: add, assign, remove, move the selected card |
-| `Home`, `End` | Select the first or last Cards entry |
 | `T`, `E` | Select the next theme, edit the palette |
 | `Q` | Quit and restore the terminal (`Ctrl+C` also exits from dialogs and palette editing) |
 
@@ -148,9 +98,7 @@ The palette editor uses arrow keys to select and adjust stops, `A` to add a stop
 
 Configuration, tile layout, pinned or excluded metrics, Recent History entries and groups, Cards assignments and layout, header visibility, per-metric chart/readout widths, chart heights and styles, the in-bar label option, watches, and events live in `%LOCALAPPDATA%\HWiNFOterm\config.json`. A previous valid configuration is copied to `config.json.bak` before writes. If the primary file is missing or unreadable, a usable backup is recovered with a visible warning; a damaged primary does not overwrite that backup. Use `--state-dir` to select a different directory.
 
-By default, `--demo` stores settings under `%LOCALAPPDATA%\HWiNFOterm\demo` and `--replay` under `%LOCALAPPDATA%\HWiNFOterm\replay`; synthetic and historical assignments therefore do not populate live settings. An explicit `--state-dir` is used exactly as supplied in every mode. History is held in memory and limited by `--history-seconds`, up to 1,800 samples per sensor, and a fair total budget of 250,000 samples. A large catalog receives a smaller per-reading allowance. Removed metadata expires with retained history and is capped at 1,024 retired readings. The configured time window is an age ceiling, not a guaranteed retained duration.
-
-Replay keeps history and source age on the recorded elapsed timeline, independent of playback speed, and freezes the final retained window at completion. Rolling 1-minute and 5-minute averages require a complete uninterrupted window and weight values by elapsed time; a source interruption cannot bridge the window. The separate retained-history **Sample avg** is an arithmetic mean.
+By default, `--demo` stores its settings under `%LOCALAPPDATA%\HWiNFOterm\demo` so synthetic sensor assignments cannot populate the live dashboard's configuration. An explicit `--state-dir` is used exactly as supplied, including in demo mode. History is held in memory and is limited by both `--history-seconds` and 1,800 samples per sensor; the time setting is an age ceiling, not a guaranteed retained duration.
 
 The reader opens `Global\HWiNFO_SENS_SM2` with read permission and coordinates access with `Global\HWiNFO_SM2_MUTEX`. It validates the signature, version, section ranges, element sizes, counts, and mapping bounds before reading. It accepts SM2 version 2 and explicitly supported reading strides of 316, 320, 460, and 464 bytes, including the known extended UTF-8 labels. Numeric values never override the declared layout; nonfinite readings stay unavailable, and unknown strides or duplicate reading identities are rejected. The mutex protects the coherent memory copy and is released before Python parsing. Sensor and reading labels are rendered as plain text; terminal control characters are stripped in both the TUI and plain CLI output. JSON snapshots preserve Unicode labels using escaped JSON strings for reliable redirection on Windows.
 
@@ -164,6 +112,6 @@ The workspace follows the tile, command parity, compact-mode, and capability-awa
 
 ## Scope
 
-HWiNFOterm is an independent implementation focused on live HWiNFO monitoring in Windows Terminal and offline review of those observations. It includes sensor browsing, pinning, history, local threshold watches, CLI snapshots, session recording/replay/export, diagnostics and TUI themes. It does not bundle HWiNFO or include the reference project's Qt tray process, generic agent/API service, or MCP gateway.
+HWiNFOterm is an independent implementation focused on live HWiNFO monitoring in Windows Terminal. It includes sensor browsing, pinning, history, local threshold watches, CLI snapshots, and TUI themes. It does not bundle HWiNFO or include the reference project's Qt tray process, generic agent/API service, or MCP gateway.
 
 For the source-based feature review and coverage notes, see [ASSESSMENT.md](ASSESSMENT.md).
