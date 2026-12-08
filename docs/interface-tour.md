@@ -105,6 +105,16 @@ The historical source marker remains visible when the full header is hidden.
 Palette previews remain active while visiting other screens or changing
 display settings, until Commit or Cancel is explicitly selected.
 
+## Source failures: keep cached values visibly unavailable
+
+![A compact Cards screen with its header hidden and its synthetic source explicitly marked OFFLINE](screenshots/source-unavailable.svg)
+
+This fixture injects a source error after collecting synthetic observations.
+The reading remains available for historical context, while its current value
+and source banner say `OFFLINE`. Hiding the header does not hide that condition.
+`STALE` similarly identifies a source that has stopped supplying fresh evidence,
+and a reading absent from a later snapshot becomes `MISSING`.
+
 ## Regenerate the illustrations
 
 From a checkout, run:

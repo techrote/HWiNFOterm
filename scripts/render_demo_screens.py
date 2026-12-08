@@ -160,6 +160,21 @@ def render(output: Path, *, png: bool = False) -> list[Path]:
             if png:
                 _png(app.previous_frame, app.theme, output / f"{name}.png")
 
+        # A source outage keeps cached values explicitly unavailable even when
+        # chrome is hidden. This remains an explicitly synthetic illustration.
+        app._dispatch("theme.cancel")
+        app.status_message, app.status_deadline = "", 0.0
+        app.view, app.overlay, app.previous_frame = "cards", None, None
+        app.config["chrome_hidden"] = True
+        app.store.source_error("SYNTHETIC EXAMPLE: source unavailable")
+        with redirect_stdout(io.StringIO()):
+            app._render_frame(40, 10, *app.store.snapshot())
+        destination = output / "source-unavailable.svg"
+        destination.write_text(_svg(app.previous_frame, app.theme, "unavailable synthetic source with hidden header", source_digest), encoding="utf-8")
+        files.append(destination)
+        if png:
+            _png(app.previous_frame, app.theme, output / "source-unavailable.png")
+
         # Render provenance from an actual size-limited synthetic recording.
         # Only its clock is accelerated; capture, header validation, playback
         # and Source rendering all use their ordinary application paths.

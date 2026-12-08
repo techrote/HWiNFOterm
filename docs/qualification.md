@@ -24,6 +24,7 @@ tests each published pull-request head independently.
 | Compact interaction | [Cards, Recent and dedicated History witnesses](compact-views-qualification.md) | Initial 24-frame collection check and 48-frame follow-up from real 40×10 terminals, including synthetic live styling, demo, actual replay, history gaps and zoom, missing slots, full/hidden chrome and restored terminal state |
 | Keyboard workflows | [Dialog and navigation witness](dialog-workflow-qualification.md) | 58 real terminal frames at 40×10 and 100×30; exact long-key assignment and filter persistence, validation/correction, hidden chrome, command/card picker paging and complete Help traversal |
 | Pointer transactions | [Resize and background-save witness](pointer-workflow-qualification.md) | 19 real terminal frames; SGR mouse gestures, dialogs, focus events, physical resize, unrelated watch-event saves during a preview, cancellation and explicit release commits |
+| Collection paging | [Visible action targets](paging-workflow-qualification.md) | 458 real-terminal input/frame checkpoints; complete variable-height grid traversal in both directions, missing slots, hidden headers, selected Enter targets and physical grow/shrink |
 | Earlier-reader compatibility | [Recording compatibility report](evidence/recording-compatibility.json) | An earlier published version-1 reader accepted a new size-limited capture, its complete end marker and its statistical observations |
 
 The parser report found 25,355 accepted and 24,645 rejected mutations, with no
@@ -68,6 +69,7 @@ The complete machine-readable mapping is
 | Exact queries, dialog feedback and paging | `69b90c563b9b` | [`9d28a3881c09`](https://github.com/techrote/HWiNFOterm/commit/9d28a3881c0944c13c8e68e2b3b6aa847b74667c) |
 | Pointer preview transactions | `15231c8d2212` | [`e840d4109886`](https://github.com/techrote/HWiNFOterm/commit/e840d410988639a91b0c2a99fbe73d4892a91c14) |
 | Later 90-minute terminal campaign input | `3653f46cff87` | [`3c9cc6f00d1f`](https://github.com/techrote/HWiNFOterm/commit/3c9cc6f00d1fe1352623b7aaee538d53a3cd0c51) |
+| Collection paging and action targets | `91e71d7f1793` | [`e4f4330febfa`](https://github.com/techrote/HWiNFOterm/commit/e4f4330febfa175e9d28a9c936d024b87b2f2ef2) |
 
 For example, to repeat the archived semantics campaign in an isolated checkout:
 

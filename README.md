@@ -35,7 +35,7 @@ A successful [Quality workflow](https://github.com/techrote/HWiNFOterm/actions/w
 
 Both contain the complete monitoring guide for offline use, source identity, payload manifests and SHA-256 checksums. The small package remains about half a megabyte; the Windows variant adds the pinned official CPython runtime and its unchanged license. The [standalone guide](docs/windows-standalone.md) explains extraction, offline reproduction, runtime provenance and the completed native qualification.
 
-The accompanying `portable-qualification.json` or `standalone-qualification.json` reports execution against that exact application ZIP. Source commit, tree and modified-checkout status are explicit; CI builds require a clean checkout. The standalone gate actually runs its bundled interpreter with system Python removed from `PATH`, checks module origins, exercises headless operations and the native console, and verifies that an incomplete bundle cannot silently use another Python. Package checks use synthetic data and do not imply acceptance against a live HWiNFO installation.
+The accompanying `portable-qualification.json` or `standalone-qualification.json` reports execution against that exact application ZIP. Source commit, tree and modified-checkout status are explicit; CI builds require a clean checkout. The standalone gate actually runs its bundled interpreter with system Python removed from `PATH`, checks module origins, exercises headless operations and private reader fixtures, drives a 60-second native console workload with 1,000 readings, and verifies that an incomplete bundle cannot silently use another Python. Package checks use synthetic data and do not imply acceptance against a live HWiNFO installation.
 
 ## Features
 

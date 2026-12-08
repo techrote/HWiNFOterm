@@ -2,6 +2,7 @@
 
 This guide describes the boundaries that changes must preserve. The
 [monitoring guide](monitoring-guide.md) explains user workflows;
+[session-format reference](session-format.md) describes the JSONL contract;
 [qualification](qualification.md) records measured evidence and its limits.
 
 ## Module ownership

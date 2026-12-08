@@ -465,6 +465,9 @@ class TUIApp:
         if self.overlay == "palette":
             self.overlay = None
             self.overlay_query = ""
+        if command_id in {"sensor.pin_toggle", "metrics.remove_selected", "history.track_selected", "watch.add"}:
+            if not self._catalog_action_allowed():
+                return
         if command_id.startswith("view."):
             self.view = command_id.split(".", 1)[1]
             if self.view in TILES:
@@ -1883,6 +1886,8 @@ class TUIApp:
         if key == "pageup" or key == "pagedown":
             self._page_selection(-1 if key == "pageup" else 1)
             return
+        if key == "enter" and not self._catalog_action_allowed():
+            return
         if key == "enter" and self.selected_sensor:
             self._dispatch("view.history")
             return
@@ -2382,6 +2387,9 @@ class TUIApp:
             )
             self.last_click = None if is_double else (now, hit.action, hit.payload)
             self._activate_hit(hit)
+            if hit.action == "sensor_select" and not self._catalog_action_allowed():
+                self.last_click = None
+                return
             if is_double:
                 if hit.action == "sensor_select":
                     self._add_metric(str(hit.payload))
@@ -2921,6 +2929,22 @@ class TUIApp:
 
         return sorted(rows, key=order)
 
+    def _catalog_focused(self) -> bool:
+        return self.view == "sensors" or (self.view == "dashboard" and self.focused_tile == "sensors")
+
+    def _catalog_action_allowed(self) -> bool:
+        if not self._catalog_focused():
+            return True
+        records, _ = self.store.snapshot()
+        # Wheel browsing moves the viewport independently of deliberate selection.
+        if self.selected_sensor is not None and any(row.reading.key == self.selected_sensor for row in self._ordered_records(records)):
+            return True
+        # A source update can invalidate a filter match between drawing and
+        # handling input. Do not silently retarget this action to another row.
+        self.selected_sensor = None
+        self._message("No selection; choose a matching sensor")
+        return False
+
     def _catalog_changed(self) -> None:
         records, _ = self.store.snapshot()
         rows = self._ordered_records(records)
@@ -3105,6 +3129,10 @@ class TUIApp:
         if width < 8 or height < 1:
             return
         ordered = self._ordered_records(records)
+        if self._catalog_focused() and self.selected_sensor not in {row.reading.key for row in ordered}:
+            self.selected_sensor = ordered[0].reading.key if ordered else None
+            self.selected_sensor_index = 0
+            self._selection_scroll_pending.add("sensors")
         pinned = set(self.config.get("pinned", []))
         if mini:
             summary = f"{len(ordered)} readings · {len(pinned)} pinned"
@@ -3850,9 +3878,6 @@ class TUIApp:
             x += len(label) + 1
         table_y = 5
         self._draw_sensor_table(canvas, 1, table_y, width - 2, height - table_y - 2, records, mini=False)
-        ordered = self._ordered_records(records)
-        if ordered and self.selected_sensor not in [record.reading.key for record in ordered]:
-            self.selected_sensor = ordered[0].reading.key
 
     def _draw_history_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord]) -> None:
         if records and not self.selected_sensor:

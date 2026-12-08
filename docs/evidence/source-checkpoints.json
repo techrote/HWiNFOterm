@@ -85,6 +85,12 @@
       "remote": "3c9cc6f00d1fe1352623b7aaee538d53a3cd0c51",
       "tree": "581326a45de891001797fc429a8a19621fa80916",
       "purpose": "Frozen source for the 90-minute POSIX terminal campaign"
+    },
+    {
+      "local": "91e71d7f17931afcff1384136a11a9822e138339",
+      "remote": "e4f4330febfa175e9d28a9c936d024b87b2f2ef2",
+      "tree": "487c54b2621cccfefa14469eb169d7c8bfefd1f0",
+      "purpose": "Real terminal collection paging and visible keyboard action targets"
     }
   ]
 }

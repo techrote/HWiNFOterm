@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="882" height="536" viewBox="0 0 882 536" role="img" aria-labelledby="title description">
 <title id="title">HWiNFOterm settings — simulated demo data</title>
 <desc id="description">A reproducible rendering of the application cell grid, using synthetic readings. This is not live hardware telemetry.</desc>
-<metadata>{"columns": 100, "rows": 28, "simulated": true, "source_sha256": "5fa6649d2501adac9e9f030ee567f7715d4316e9f7f8ef5a7fec2ee4fc6afc2a", "version": "0.2.0"}</metadata>
+<metadata>{"columns": 100, "rows": 28, "simulated": true, "source_sha256": "262616a1b280b673839437fd05544c2ccc45a476762d8345208908771561dcd1", "version": "0.2.0"}</metadata>
 <rect width="100%" height="100%" rx="8" fill="#0b1016"/>
 <g font-family="Cascadia Mono,DejaVu Sans Mono,monospace" font-size="14" xml:space="preserve">
 <rect x="16" y="16" width="8.5" height="18" fill="#0b1016"/>
@@ -479,6 +479,6 @@
 <rect x="16" y="484" width="850" height="18" fill="#182430"/>
 <text x="16" y="498" fill="#a9b8c5" font-weight="400" textLength="850" lengthAdjust="spacingAndGlyphs"> Synthetic demo values · never presented as hardware readings                                       </text>
 <rect x="16" y="502" width="850" height="18" fill="#0b1016"/>
-<text x="16" y="516" fill="#a9b8c5" font-weight="400" textLength="850" lengthAdjust="spacingAndGlyphs"> Tab focus   M maximize   H hide   R restore   [ ] / - = resize   Ctrl+P commands   Q quit   F2 hea </text>
+<text x="16" y="516" fill="#a9b8c5" font-weight="400" textLength="850" lengthAdjust="spacingAndGlyphs"> Tab next  Ctrl+A clear  Enter apply                                                                </text>
 </g>
 </svg>
