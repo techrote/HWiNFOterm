@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path
 
 
-EXPECTED_FILES = {"hwinfo-term.pyz", "hwinfo-term.py", "Start-HWiNFOterm.cmd", "README-PORTABLE.txt", "manifest.json"}
+EXPECTED_FILES = {"hwinfo-term.pyz", "hwinfo-term.py", "Start-HWiNFOterm.cmd", "README-PORTABLE.txt", "MONITORING-GUIDE.md", "manifest.json"}
 MAX_PACKAGE_BYTES = 64 * 1024 * 1024
 
 

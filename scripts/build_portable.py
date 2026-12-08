@@ -43,6 +43,7 @@ Extract this entire ZIP before launching. In PowerShell in the extracted folder:
   .\\Start-HWiNFOterm.cmd
   .\\Start-HWiNFOterm.cmd --demo
   .\\Start-HWiNFOterm.cmd --demo --once --json
+  .\\Start-HWiNFOterm.cmd --doctor
   .\\Start-HWiNFOterm.cmd --help
 
 On any platform with Python 3.11 or newer:
@@ -52,6 +53,17 @@ On any platform with Python 3.11 or newer:
 The demo is explicitly synthetic and keeps its default settings separately from
 live monitoring. Existing HWiNFOterm settings are preserved across app upgrades.
 Relative file paths are resolved against the directory you launch from.
+
+RECORD AND REVIEW
+  .\\Start-HWiNFOterm.cmd --record captures/session.jsonl --duration 300
+  .\\Start-HWiNFOterm.cmd --replay captures/session.jsonl --summary --json
+  .\\Start-HWiNFOterm.cmd --replay captures/session.jsonl --speed 4
+  .\\Start-HWiNFOterm.cmd --replay captures/session.jsonl --export-csv captures/session.csv
+
+Recordings and exports require new destination files. Add --demo when recording
+synthetic data without HWiNFO. Replay always identifies historical data and never
+evaluates live threshold watches. MONITORING-GUIDE.md contains the complete user
+guide, keyboard controls, filtering examples, source-quality rules and limits.
 
 PROVENANCE
 manifest.json records the source revision, working-tree state, included files
@@ -148,6 +160,7 @@ def build(root: Path, output_dir: Path, *, require_clean: bool = False) -> dict[
         "hwinfo-term.py": _read_text(root / "hwinfo-term.py"),
         "Start-HWiNFOterm.cmd": _read_text(root / "Start-HWiNFOterm.cmd", windows=True),
         "README-PORTABLE.txt": PORTABLE_README.format(version=version).encode("utf-8"),
+        "MONITORING-GUIDE.md": _read_text(root / "docs" / "monitoring-guide.md"),
     }
     manifest = {
         "schema_version": 1,

@@ -78,6 +78,18 @@ class WindowsInputTests(unittest.TestCase):
         self.assertEqual("".join(event.text for event in events), "�M�")
         self.assertEqual(events[-1], Event("key", key="delete"))
 
+    def test_alt_numpad_unicode_commit_is_retained_on_menu_key_release(self):
+        records = []
+        for char in "\ud83d\udd25":
+            records.extend([
+                key(virtual=0x12, modifiers=2),
+                key(virtual=0x66, modifiers=2), key(virtual=0x66, modifiers=2, down=False),
+                key(virtual=0x63, modifiers=2), key(virtual=0x63, modifiers=2, down=False),
+                key(char, virtual=0x12, down=False),
+            ])
+        self.assertEqual(self.events(records), [Event("text", key="🔥", text="🔥")])
+        self.assertEqual(self.events([key("à", virtual=0x12, down=False, repeat=0)]), [Event("text", key="à", text="à")])
+
     def test_virtual_key_modifiers_and_shift_tab_use_common_parser(self):
         events = self.events([key(virtual=0x26, modifiers=0x18), key(virtual=0x71), key("\t", virtual=9, modifiers=0x10)])
         self.assertEqual(events, [Event("key", key="up", control=True, shift=True), Event("key", key="f2"), Event("key", key="tab", shift=True)])

@@ -187,6 +187,8 @@ CSV export also refuses to overwrite an existing file. It validates the recordin
 
 The configured history duration is an age ceiling, not a promise that every sample remains available for that entire period. History also has a ceiling of 1,800 samples per reading and a fair shared budget of 250,000 samples. A large catalog therefore has a smaller per-reading allowance. The Source view identifies the source, connection state and available history information.
 
+For example, 1,000 active readings can retain at most 250 samples each. At roughly one new observation per second, this keeps about four minutes per reading; a complete five-minute rolling average cannot fit at that rate. Increasing the polling interval allows those samples to span more elapsed time. Search, pinning and tile visibility do not reduce the live catalog's history allocation. Recording selected readings provides another way to review longer intervals without relying on the live chart's sample budget.
+
 Removed readings keep their metadata and retained history temporarily, so saved cards can show what disappeared. Retired entries expire with their history; at most 1,024 retired records are retained. A unit or reading-kind change begins a new chart segment rather than combining incompatible values. A backward wall-clock correction also begins a new segment and records interruption evidence.
 
 The 1-minute and 5-minute readouts are elapsed-time-weighted averages: each observed value applies until the next observation. They appear only after the full window is covered by the current uninterrupted sample segment. Stale periods, missing values and source interruptions therefore require a new complete window before an average becomes available. The retained-history summary's separate **Sample avg** is the arithmetic mean of its samples. HWiNFO's minimum, maximum and average fields are provider statistics and can describe a different measurement interval from the local chart. A chart's retained historical samples do not establish that its current reading is available.
@@ -195,7 +197,7 @@ The 1-minute and 5-minute readouts are elapsed-time-weighted averages: each obse
 
 The CI artifact contains a portable ZIP, an outer ZIP checksum, a manifest, a wheel and a qualification report. `manifest.json` inside the ZIP identifies the exact source commit/tree and the SHA-256 hash and length of every included module and payload file. Development builds disclose a modified or unknown checkout; hosted evaluator builds require a clean checkout.
 
-To build and independently exercise the exact artifact:
+The extracted application includes this guide as `MONITORING-GUIDE.md`, so command examples and source-quality explanations remain available offline. To build and independently exercise an artifact from a source checkout:
 
 ```powershell
 py -3 scripts/build_portable.py --require-clean

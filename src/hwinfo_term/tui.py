@@ -125,6 +125,7 @@ COMMANDS = [
     CommandSpec("watch.edit", "Edit selected watch", "Alerts", ("enter",), "Change the trigger, rearm, duration, and direction of a watch."),
     CommandSpec("watch.toggle_enabled", "Pause or resume selected watch", "Alerts", ("space",), "Pause evaluation without treating an active watch as cleared."),
     CommandSpec("watch.delete", "Remove selected watch", "Alerts", ("x",), "Remove the selected threshold watch."),
+    CommandSpec("theme.previous", "Previous theme", "Theme", (), "Return to the previous included semantic theme."),
     CommandSpec("theme.next", "Next theme", "Theme", ("t",), "Cycle through the included semantic themes."),
     CommandSpec("theme.editor", "Edit palette", "Theme", ("e",), "Open the LUTEXskin-inspired palette composer."),
     CommandSpec("theme.cycle", "Toggle cyclic palette", "Theme", ("c",), "Wrap the palette's endpoint interpolation."),
@@ -598,16 +599,8 @@ class TUIApp:
             else:
                 self.overlay = "watch_delete"
                 self.watch_delete_index = min(self.watch_index, len(self.config["watches"]) - 1)
-        elif command_id == "theme.next":
-            if self.theme_editing:
-                self._message("Commit or cancel the palette preview before changing themes")
-                return
-            names = theme_names()
-            self.theme_name = names[(names.index(self.theme_name) + 1) % len(names)] if self.theme_name in names else names[0]
-            self.theme_custom = {}
-            self._new_theme()
-            self._save()
-            self._message(f"Theme: {self.theme_name}")
+        elif command_id in {"theme.previous", "theme.next"}:
+            self._cycle_theme(-1 if command_id.endswith("previous") else 1)
         elif command_id == "theme.editor":
             self._open_theme_editor()
         elif command_id.startswith("theme.") and self.theme_editing:
@@ -1049,6 +1042,23 @@ class TUIApp:
         self._new_theme_preview()
         self._message("Palette preview: arrows choose/adjust; Enter commits, Esc cancels", 6)
 
+    def _select_theme(self, name: str) -> None:
+        if self.theme_editing:
+            self._message("Commit or cancel the palette preview before changing themes")
+            return
+        if name not in theme_names() or name == self.theme_name:
+            return
+        self.theme_name = name
+        self.theme_custom = {}
+        self._new_theme()
+        self._save()
+        self._message(f"Theme: {self.theme_name}")
+
+    def _cycle_theme(self, delta: int) -> None:
+        names = theme_names()
+        current = names.index(self.theme_name) if self.theme_name in names else 0
+        self._select_theme(names[(current + delta) % len(names)])
+
     def _new_theme_preview(self) -> None:
         if not self.theme_working:
             return
@@ -1108,6 +1118,9 @@ class TUIApp:
             anchors.sort(key=lambda item: float(item["position"]))
             self.theme_anchor_index = anchors.index(anchor)
         elif command_id == "theme.anchor_edit":
+            if anchors[self.theme_anchor_index].get("locked"):
+                self._message("Unlock this palette stop before editing its colour")
+                return
             self.theme_colour_draft = anchors[self.theme_anchor_index].get("colour", "#")
             self.overlay = "theme_hex"
             return
@@ -1159,6 +1172,9 @@ class TUIApp:
         anchors = self.theme_working.get("palette", {}).get("anchors", [])
         if not anchors:
             self.overlay = None
+            return
+        if anchors[self.theme_anchor_index].get("locked"):
+            self._message("Unlock this palette stop before editing its colour")
             return
         anchors[self.theme_anchor_index]["colour"] = self.theme_colour_draft.lower()
         self.overlay = None
@@ -1568,6 +1584,11 @@ class TUIApp:
                 self.group_metric_index = max(0, self.group_metric_index - 1)
             elif key == "down" and keys:
                 self.group_metric_index = min(len(keys) - 1, self.group_metric_index + 1)
+            elif key in {"pageup", "pagedown"} and keys:
+                delta = -6 if key == "pageup" else 6
+                self.group_metric_index = min(len(keys) - 1, max(0, self.group_metric_index + delta))
+            elif key in {"home", "end"} and keys:
+                self.group_metric_index = len(keys) - 1 if key == "end" else 0
             elif key == "left":
                 self._cycle_history_group(-1)
             elif key == "right":
@@ -1596,10 +1617,17 @@ class TUIApp:
                 self._dispatch("theme.hue_up")
             elif key == "down":
                 self._dispatch("theme.hue_down")
+            elif key in {"home", "end"}:
+                anchors = (self.theme_working or {}).get("palette", {}).get("anchors", [])
+                self.theme_anchor_index = max(0, len(anchors) - 1) if key == "end" else 0
             elif key == "ctrl+p":
                 self._dispatch("command_palette.open")
             elif key == "backspace":
                 return
+            return
+
+        if self.view == "theme" and key in {"up", "down", "left", "right"}:
+            self._cycle_theme(-1 if key in {"up", "left"} else 1)
             return
 
         if self.view == "recent" and key in {"left", "right"}:
@@ -1734,6 +1762,8 @@ class TUIApp:
         """Home/End operate on the visible view, preserving stable selection IDs."""
         if self.view in {"source", "help"}:
             self.tile_scroll[self.view] = 1_000_000 if last else 0
+        elif self.view == "theme":
+            self._select_theme(theme_names()[-1 if last else 0])
         elif self.view == "cards":
             keys = self.config.get("cards_keys", [])
             if keys:
@@ -1758,6 +1788,12 @@ class TUIApp:
                 self._selection_scroll_pending.add(target)
 
     def _scroll(self, delta: int, page: bool = False, tile: str | None = None) -> None:
+        if self.view == "theme":
+            if self.theme_editing:
+                self._edit_theme("theme.anchor_prev" if delta < 0 else "theme.anchor_next")
+            else:
+                self._cycle_theme(-1 if delta < 0 else 1)
+            return
         target = tile or (self.focused_tile if self.view == "dashboard" else self.view)
         amount = 6 if page else 3
         self.tile_scroll[target] = max(0, self.tile_scroll.get(target, 0) + delta * amount)
@@ -2126,15 +2162,7 @@ class TUIApp:
         elif hit.action == "theme_anchor":
             self.theme_anchor_index = int(hit.payload)
         elif hit.action == "theme_select":
-            if self.theme_editing:
-                self._message("Commit or cancel the palette preview before changing themes")
-                return
-            self.theme_name = str(hit.payload)
-            self.theme_custom = {}
-            self.theme_editing = False
-            self.theme_working = None
-            self._new_theme()
-            self._save()
+            self._select_theme(str(hit.payload))
         elif hit.action == "theme_commit":
             self._dispatch("theme.commit")
         elif hit.action == "theme_cancel":
@@ -3689,40 +3717,74 @@ class TUIApp:
                 self._register(max(x, column - 1), y - 1, 3, 2, "theme_anchor", index)
 
     def _draw_theme_page(self, canvas: Canvas, width: int, height: int) -> None:
-        canvas.put(1, 3, f"LUTEXskin-inspired themes · {self.theme_name} · {self.colour_mode}", "accent.primary", "surface.base", True)
-        canvas.put(1, 4, "Metric bars use the full LUT; each history chart maps its visible value range across the full LUT.", "text.secondary", "surface.base", max_width=width - 2)
-        self._draw_palette_bar(canvas, 2, 7, width - 4)
-        if self.theme_editing and self.theme_working:
+        editing = self.theme_editing and self.theme_working is not None
+        title = f"PALETTE · {self.theme_name}" if editing else f"THEMES · {self.colour_mode}"
+        canvas.put(1, 3, title, "accent.primary", "surface.base", True, max_width=width - 12)
+        for offset, label, command in ((10, "[<]", "theme.anchor_prev" if editing else "theme.previous"),
+                                       (6, "[>]", "theme.anchor_next" if editing else "theme.next")):
+            canvas.put(width - offset, 3, label, "accent.secondary", "surface.base", True)
+            self._register(width - offset, 3, len(label), 1, "command", command)
+
+        compact = height < 20
+        if not compact:
+            canvas.put(2, 4, "Palette anchors define the sampled colour ramp. L marks a locked stop.", "text.secondary", "surface.base", max_width=width - 4)
+            self._draw_palette_bar(canvas, 2, 7, width - 4)
+            summary_y, list_y = 9, 11
+        elif height >= 14:
+            self._draw_palette_bar(canvas, 2, 5, width - 4)
+            summary_y, list_y = 6, 7
+        else:
+            summary_y, list_y = 4, 5
+
+        buttons_y = height - 3
+        if editing:
             palette = self.theme_working.get("palette", {})
             anchors = palette.get("anchors", [])
-            canvas.put(1, 9, "PALETTE COMPOSER · anchor stops are the editable source; the LUT is sampled output", "accent.secondary", "surface.base", True, max_width=width - 2)
-            for index, anchor in enumerate(anchors[:8]):
-                row_y = 11 + index
-                selected = index == self.theme_anchor_index
-                colour = anchor.get("colour", "#ffffff")
-                canvas.put(2, row_y, "●" if not self.ascii_only else "*", colour, "state.selected" if selected else "surface.base", selected)
-                canvas.put(5, row_y, f"{index + 1}. {anchor.get('label') or 'anchor'}  {float(anchor.get('position', 0)):.3f}  {colour}  {'locked' if anchor.get('locked') else 'editable'}", "text.primary" if selected else "text.secondary", "state.selected" if selected else "surface.base", selected, max_width=width - 7)
-                self._register(1, row_y, width - 2, 1, "theme_anchor", index)
-            controls_y = min(height - 4, 11 + min(8, len(anchors)) + 1)
+            self.theme_anchor_index = min(max(0, self.theme_anchor_index), max(0, len(anchors) - 1))
             cyclic = "on" if palette.get("cyclic") else "off"
-            canvas.put(2, controls_y, f"Interpolation: {palette.get('interpolation', 'srgb')}   Cyclic: {cyclic}   Seed: {palette.get('seed', 0)}   Variation: {palette.get('variation', 0)}%", "text.primary", "surface.raised", max_width=width - 4)
-            canvas.put(2, controls_y + 1, "← → select   ↑ ↓ hue   A add   X remove   L lock   H exact hex", "text.secondary", "surface.base", max_width=width - 4)
-            canvas.put(2, controls_y + 2, ", . position   C cyclic   I interpolation   +/- variation   S seed", "text.secondary", "surface.base", max_width=width - 4)
-            save_label, cancel_label = "[ commit · Enter ]", "[ cancel · Esc ]"
-            canvas.put(2, controls_y + 4, save_label, "status.success", "surface.base", True)
-            canvas.put(24, controls_y + 4, cancel_label, "status.warning", "surface.base", True)
-            self._register(2, controls_y + 4, len(save_label), 1, "theme_commit")
-            self._register(24, controls_y + 4, len(cancel_label), 1, "theme_cancel")
+            summary = f"{palette.get('interpolation', 'srgb')} · cyclic {cyclic} · seed {palette.get('seed', 0)} · var {palette.get('variation', 0)}%"
+            canvas.put(2, summary_y, summary, "text.secondary", "surface.base", max_width=width - 4)
+            help_lines = []
+            if height >= 22:
+                help_lines = ["←→ anchor · ↑↓ hue · A add · X remove · L lock · H hex",
+                              ",/. position · C cyclic · I interpolation · +/- variation · S seed",
+                              "Home/End first/last · wheel selects · Ctrl+P lists every editor command"]
+            elif height >= 14:
+                help_lines = ["←→ anchor · ↑↓ hue · H hex · Ctrl+P more"]
+            capacity = max(1, buttons_y - len(help_lines) - list_y)
+            start = min(max(0, len(anchors) - capacity), max(0, self.theme_anchor_index - capacity + 1))
+            for offset, anchor in enumerate(anchors[start:start + capacity]):
+                index, row_y = start + offset, list_y + offset
+                selected = index == self.theme_anchor_index
+                background = "state.selected" if selected else "surface.base"
+                colour = anchor.get("colour", "#ffffff")
+                canvas.put(2, row_y, "*" if self.ascii_only else "●", colour, background, selected)
+                text = f"{index + 1:2} {float(anchor.get('position', 0)):.3f} {colour} {'L' if anchor.get('locked') else ' '}  {anchor.get('label') or 'anchor'}"
+                canvas.put(5, row_y, text, "text.primary" if selected else "text.secondary", background, selected, max_width=width - 7)
+                self._register(1, row_y, width - 2, 1, "theme_anchor", index)
+            for offset, line in enumerate(help_lines):
+                canvas.put(2, buttons_y - len(help_lines) + offset, line, "text.secondary", "surface.base", max_width=width - 4)
+            save, cancel = "[Commit Enter]", "[Cancel Esc]"
+            canvas.put(2, buttons_y, save, "status.success", "surface.base", True)
+            canvas.put(width - len(cancel) - 2, buttons_y, cancel, "status.warning", "surface.base", True)
+            self._register(2, buttons_y, len(save), 1, "theme_commit")
+            self._register(width - len(cancel) - 2, buttons_y, len(cancel), 1, "theme_cancel")
         else:
-            canvas.put(2, 9, "THEMES", "accent.secondary", "surface.base", True)
-            for index, name in enumerate(theme_names()):
-                row_y = 11 + index
+            names = theme_names()
+            selected_index = names.index(self.theme_name) if self.theme_name in names else 0
+            canvas.put(2, summary_y, "↑↓ / T / wheel selects · E edits", "text.secondary", "surface.base", max_width=width - 4)
+            capacity = max(1, buttons_y - list_y)
+            start = min(max(0, len(names) - capacity), max(0, selected_index - capacity + 1))
+            for offset, name in enumerate(names[start:start + capacity]):
+                row_y = list_y + offset
                 selected = name == self.theme_name
-                canvas.put(2, row_y, "●" if selected else "○", "accent.primary" if selected else "text.secondary", "state.selected" if selected else "surface.base", selected)
-                canvas.put(5, row_y, name, "text.primary" if selected else "text.secondary", "state.selected" if selected else "surface.base", selected)
+                background = "state.selected" if selected else "surface.base"
+                canvas.put(2, row_y, "*" if self.ascii_only and selected else " " if self.ascii_only else "●" if selected else "○", "accent.primary" if selected else "text.secondary", background, selected)
+                canvas.put(5, row_y, name, "text.primary" if selected else "text.secondary", background, selected, max_width=width - 7)
                 self._register(1, row_y, width - 2, 1, "theme_select", name)
-            canvas.put(2, 18, "E palette composer · T next theme", "text.secondary", "surface.base")
-            canvas.put(2, 20, "Colour display degrades deterministically through truecolour, 256, 16, and monochrome.", "text.secondary", "surface.base", max_width=width - 4)
+            edit = "[Edit palette E]"
+            canvas.put(2, buttons_y, edit, "accent.secondary", "surface.base", True)
+            self._register(2, buttons_y, len(edit), 1, "command", "theme.editor")
 
     def _draw_source_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord], status: SourceStatus) -> None:
         replay = self.store.source_mode == "replay"
@@ -3858,7 +3920,7 @@ class TUIApp:
         x = max(1, (width - box_width) // 2)
         y = max(1, (height - box_height) // 2)
         canvas.rect(x, y, box_width, box_height, "accent.primary", "surface.raised")
-        canvas.put(x + 2, y, f" {title} ", "accent.primary", "surface.raised", True)
+        canvas.put(x + 2, y, f" {title} ", "accent.primary", "surface.raised", True, max_width=box_width - 10)
         self._register(x, y, box_width, box_height, "overlay_surface")
         close = "[×]"
         canvas.put(x + box_width - 6, y, close, "status.warning", "surface.raised")
@@ -3967,8 +4029,11 @@ class TUIApp:
             selected = first + offset == self.overlay_index
             background = "state.selected" if selected else "surface.raised"
             key = ", ".join(command.keys)
-            canvas.put(x + 2, row_y, f"{command.category:10} {command.label}", "text.primary" if selected else "text.secondary", background, selected, max_width=box_width - 18)
-            canvas.put(x + box_width - 15, row_y, key, "accent.secondary", background, selected, max_width=12)
+            compact = box_width < 56
+            label = command.label if compact else f"{command.category:10} {command.label}"
+            key_width = 9 if compact else 12
+            canvas.put(x + 2, row_y, label, "text.primary" if selected else "text.secondary", background, selected, max_width=box_width - key_width - 6)
+            canvas.put(x + box_width - key_width - 3, row_y, key, "accent.secondary", background, selected, max_width=key_width)
             self._register(x + 1, row_y, box_width - 2, 1, "palette_command", command.id)
         footer_y = y + box_height - 2
         canvas.put(x + 2, footer_y, f"{len(commands)} command(s) · Enter run · Esc close · pointer selects", "text.disabled", "surface.raised", max_width=box_width - 4)
@@ -4035,36 +4100,36 @@ class TUIApp:
         else:
             self.group_metric_index = 0
         box_height = min(height - 2, max(12, min(21, len(keys) + 10)))
-        x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(88, width - 4), box_height, "MANAGE RECENT HISTORY GROUPS")
+        x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(88, width - 4), box_height, "HISTORY GROUPS")
         active = self._active_history_group()
-        canvas.put(x + 2, y + 2, "Active group", "text.secondary", "surface.raised")
         previous, following = "[<]", "[>]"
-        canvas.put(x + 2, y + 3, previous, "accent.secondary", "surface.raised", True)
-        self._register(x + 2, y + 3, len(previous), 1, "history_group_cycle", -1)
+        canvas.put(x + 2, y + 1, previous, "accent.secondary", "surface.raised", True)
+        self._register(x + 2, y + 1, len(previous), 1, "history_group_cycle", -1)
         group_label = f"{active}  ·  {len(self._history_groups()) + 1} groups"
-        canvas.put(x + 7, y + 3, group_label, "text.primary", "surface.raised", True, max_width=max(1, box_width - 20))
-        self._register(x + 7, y + 3, max(1, box_width - 20), 1, "history_group_cycle", 1)
+        canvas.put(x + 7, y + 1, group_label, "text.primary", "surface.raised", True, max_width=max(1, box_width - 15))
+        self._register(x + 7, y + 1, max(1, box_width - 15), 1, "history_group_cycle", 1)
         following_x = x + box_width - 7
-        canvas.put(following_x, y + 3, following, "accent.secondary", "surface.raised", True)
-        self._register(following_x, y + 3, len(following), 1, "history_group_cycle", 1)
+        canvas.put(following_x, y + 1, following, "accent.secondary", "surface.raised", True)
+        self._register(following_x, y + 1, len(following), 1, "history_group_cycle", 1)
 
         actions = (
             [("[ New · N ]", "new"), ("[ Rename · R ]", "rename"), ("[ Delete · D ]", "delete"), ("[ Done · Esc ]", "done")]
             if box_width >= 64
-            else [("[N]", "new"), ("[R]", "rename"), ("[D]", "delete"), ("[Done]", "done")]
+            else [("[N New]", "new"), ("[R Ren]", "rename"), ("[D Del]", "delete"), ("[Done]", "done")]
         )
         action_x = x + 2
         for label, action in actions:
             if action_x + len(label) >= x + box_width - 1:
                 break
             role = "status.error" if action == "delete" else "status.success" if action == "new" else "accent.secondary"
-            canvas.put(action_x, y + 5, label, role, "surface.raised", True)
-            self._register(action_x, y + 5, len(label), 1, "history_group_action", action)
-            action_x += len(label) + 2
+            canvas.put(action_x, y + 2, label, role, "surface.raised", True)
+            self._register(action_x, y + 2, len(label), 1, "history_group_action", action)
+            action_x += len(label) + 1
 
-        list_y = y + 7
-        list_height = max(0, box_height - 10)
-        canvas.put(x + 2, y + 6, "Recent metrics · click a row or press Enter to toggle membership", "text.secondary", "surface.raised", max_width=box_width - 4)
+        list_y = y + 4
+        list_height = max(1, box_height - 6)
+        hint = "All metrics · N creates a group" if active == "All" else "Enter/Space or click toggles a metric"
+        canvas.put(x + 2, y + 3, hint, "text.secondary", "surface.raised", max_width=box_width - 4)
         list_start = min(max(0, len(keys) - list_height), max(0, self.group_metric_index - list_height + 1))
         visible_keys = keys[list_start : list_start + list_height]
         group = next((item for item in self._history_groups() if item.get("name") == active), None)
@@ -4073,7 +4138,7 @@ class TUIApp:
             record = records.get(key)
             label = record.reading.label if record else key
             value = f"  {self._current_value(record)}" if record else "  (not connected)"
-            checked = key in members
+            checked = active == "All" or key in members
             marker = "✓" if checked else "□"
             if self.ascii_only:
                 marker = "*" if checked else "[ ]"
@@ -4092,21 +4157,23 @@ class TUIApp:
         canvas.put(x + 2, y + 2, "Group name (up to 32 characters):", "text.secondary", "surface.raised", max_width=box_width - 4)
         canvas.fill(x + 2, y + 4, box_width - 4, " ", "text.primary", "surface.tile")
         canvas.put(x + 3, y + 4, self.overlay_query or "type a name…", "text.primary" if self.overlay_query else "text.disabled", "surface.tile", max_width=box_width - 6)
-        save, cancel = "[ Save · Enter ]", "[ Cancel · Esc ]"
+        save, cancel = "[Save Enter]", "[Cancel Esc]"
         canvas.put(x + 2, y + box_height - 2, save, "status.success", "surface.raised", True)
-        canvas.put(x + 23, y + box_height - 2, cancel, "status.warning", "surface.raised")
+        cancel_x = x + box_width - len(cancel) - 2
+        canvas.put(cancel_x, y + box_height - 2, cancel, "status.warning", "surface.raised")
         self._register(x + 2, y + box_height - 2, len(save), 1, "history_group_name_save")
-        self._register(x + 23, y + box_height - 2, len(cancel), 1, "history_group_name_cancel")
+        self._register(cancel_x, y + box_height - 2, len(cancel), 1, "history_group_name_cancel")
 
     def _draw_history_group_delete(self, canvas: Canvas, width: int, height: int) -> None:
         name = self.group_delete_name or "this group"
         x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(62, width - 4), 9, "DELETE HISTORY GROUP?")
         canvas.put(x + 2, y + 2, f"Delete {name}? Its metrics remain in Recent History.", "text.primary", "surface.raised", True, max_width=box_width - 4)
-        yes, no = "[ Delete · Enter ]", "[ Keep · Esc ]"
+        yes, no = "[Delete Enter]", "[Keep Esc]"
         canvas.put(x + 2, y + 5, yes, "status.error", "surface.raised", True)
-        canvas.put(x + 24, y + 5, no, "text.secondary", "surface.raised")
+        no_x = x + box_width - len(no) - 2
+        canvas.put(no_x, y + 5, no, "text.secondary", "surface.raised")
         self._register(x + 2, y + 5, len(yes), 1, "history_group_delete_confirm")
-        self._register(x + 24, y + 5, len(no), 1, "history_group_delete_cancel")
+        self._register(no_x, y + 5, len(no), 1, "history_group_delete_cancel")
 
     def _draw_theme_hex(self, canvas: Canvas, width: int, height: int) -> None:
         x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(58, width - 4), 9, "EXACT ANCHOR COLOUR")
@@ -4115,8 +4182,9 @@ class TUIApp:
         canvas.put(x + 3, y + 3, self.theme_colour_draft, "text.primary", "surface.tile", True, max_width=16)
         preview = self.theme_colour_draft if len(self.theme_colour_draft) == 7 else "surface.raised"
         canvas.fill(x + 23, y + 3, 8, " ", "text.primary", preview)
-        save, cancel = "[ Apply · Enter ]", "[ Cancel · Esc ]"
+        save, cancel = "[Apply Enter]", "[Cancel Esc]"
         canvas.put(x + 2, y + box_height - 2, save, "status.success", "surface.raised", True)
-        canvas.put(x + 22, y + box_height - 2, cancel, "status.warning", "surface.raised")
+        cancel_x = x + box_width - len(cancel) - 2
+        canvas.put(cancel_x, y + box_height - 2, cancel, "status.warning", "surface.raised")
         self._register(x + 2, y + box_height - 2, len(save), 1, "theme_hex_save")
-        self._register(x + 22, y + box_height - 2, len(cancel), 1, "theme_hex_cancel")
+        self._register(cancel_x, y + box_height - 2, len(cancel), 1, "theme_hex_cancel")

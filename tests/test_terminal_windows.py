@@ -114,7 +114,16 @@ class WindowsTerminalIntegrationTests(unittest.TestCase):
             from dataclasses import asdict
             from pathlib import Path
             from hwinfo_term.terminal import TerminalSession
+            from hwinfo_term.windows_input import WindowsInput
             events = []
+            records = []
+            original_decode = WindowsInput.decode
+            def traced_decode(reader, record):
+                if record.EventType == 1 and len(records) < 256:
+                    key = record.Event.KeyEvent
+                    records.append({{"down": key.bKeyDown, "repeat": key.wRepeatCount, "virtual": key.wVirtualKeyCode, "scan": key.wVirtualScanCode, "unicode": key.uChar.UnicodeChar, "modifiers": key.dwControlKeyState}})
+                return original_decode(reader, record)
+            WindowsInput.decode = traced_decode
             with TerminalSession(mouse=False) as terminal:
                 print("HWINFOTERM_INPUT_READY", flush=True)
                 deadline = time.monotonic() + 10
@@ -124,15 +133,16 @@ class WindowsTerminalIntegrationTests(unittest.TestCase):
                         events.append(asdict(event))
                         if event.key == "enter":
                             break
-            Path({str(self.result)!r}).write_text(json.dumps(events), encoding="utf-8")
+            Path({str(self.result)!r}).write_text(json.dumps({{"events": events, "native_records": records}}), encoding="utf-8")
             print("HWINFOTERM_INPUT_DONE", flush=True)
         ''')
         console.wait_for("HWINFOTERM_INPUT_READY")
         console.send("\u00e0M\u6e29\u5ea6\U0001f525\x1b[C\r")
         console.wait_for("HWINFOTERM_INPUT_DONE")
         self.assertEqual(console.wait(), 0)
-        events = json.loads(self.result.read_text(encoding="utf-8"))
-        self.assertEqual("".join(event["text"] for event in events if event["kind"] == "text"), "àM温度🔥")
+        report = json.loads(self.result.read_text(encoding="utf-8"))
+        events = report["events"]
+        self.assertEqual("".join(event["text"] for event in events if event["kind"] == "text"), "àM温度🔥", json.dumps(report, ensure_ascii=True))
         self.assertEqual([event["key"] for event in events if event["kind"] == "key"], ["right", "enter"])
 
 

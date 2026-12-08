@@ -524,30 +524,103 @@ def export_csv(source: Path, destination: Path, *, query: str = "", keys: tuple[
 
 
 class ReplayThread:
-    """Play recorded observations into a historical TelemetryStore."""
+    """Play recorded observations on a pausable historical timeline.
+
+    Playback controls change the relationship between real and recorded time;
+    they never rewrite sample timestamps. The timing lock is released before
+    every store update or observer callback, because the store itself calls
+    these clocks while holding its own lock.
+    """
 
     def __init__(self, store: TelemetryStore, path: Path, speed: float = 1.0, on_update: Callable[[], None] | None = None):
-        if not math.isfinite(speed) or not 0.1 <= speed <= 100:
-            raise SessionError("replay speed must be between 0.1 and 100")
+        self._validate_speed(speed)
         self.store = store
         self.path = Path(path)
-        self.speed = speed
+        self._timing_lock = threading.Lock()
+        self._speed = float(speed)
+        self._paused = False
+        self._stopped = False
         self.on_update = on_update
         self.stop_event = threading.Event()
         self.thread = threading.Thread(target=self._run, daemon=True, name="hwinfo-replay")
         self.elapsed = 0.0
         self.finished = False
         self._started: float | None = None
+        self._anchor_elapsed = 0.0
+        self._anchor_monotonic = 0.0
         self._wall_origin = 0.0
         self._next_elapsed = 0.0
 
-    def _clock(self) -> float:
+    @staticmethod
+    def _validate_speed(speed: float) -> None:
+        if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not math.isfinite(speed) or not 0.1 <= speed <= 100:
+            raise SessionError("replay speed must be between 0.1 and 100")
+
+    def _clock_locked(self, now: float) -> float:
         if self._started is None or self.finished:
             return self.elapsed
         # Never let parsing/scheduling delays advance the store past the next
         # observation before that observation can be ingested. The sample's
         # original elapsed time remains exact even at accelerated playback.
-        return min(self._next_elapsed, max(self.elapsed, (time.monotonic() - self._started) * self.speed))
+        position = self._anchor_elapsed
+        if not self._paused and not self._stopped:
+            position += max(0.0, now - self._anchor_monotonic) * self._speed
+        return min(self._next_elapsed, max(self.elapsed, position))
+
+    def _clock(self) -> float:
+        with self._timing_lock:
+            return self._clock_locked(time.monotonic())
+
+    def _rebase_locked(self, now: float) -> None:
+        self._anchor_elapsed = self._clock_locked(now)
+        self._anchor_monotonic = now
+
+    @property
+    def position(self) -> float:
+        """Current recorded seconds, including the gap before the next event."""
+        return self._clock()
+
+    @property
+    def speed(self) -> float:
+        with self._timing_lock:
+            return self._speed
+
+    @property
+    def paused(self) -> bool:
+        with self._timing_lock:
+            return self._paused
+
+    def set_speed(self, speed: float) -> None:
+        """Change playback rate without jumping the recorded-time cursor."""
+        self._validate_speed(speed)
+        with self._timing_lock:
+            if self._speed == speed:
+                return
+            self._rebase_locked(time.monotonic())
+            self._speed = float(speed)
+        self.store.notify_update(self.on_update)
+
+    def _change_paused(self, paused: bool | None) -> bool:
+        with self._timing_lock:
+            if self.finished or self._stopped:
+                return False
+            value = not self._paused if paused is None else paused
+            if self._paused == value:
+                return value
+            self._rebase_locked(time.monotonic())
+            self._paused = value
+        self.store.notify_update(self.on_update)
+        return value
+
+    def set_paused(self, paused: bool) -> bool:
+        """Freeze or resume source age and history at the current cursor."""
+        if not isinstance(paused, bool):
+            raise ValueError("paused must be a boolean")
+        return self._change_paused(paused)
+
+    def toggle_pause(self) -> bool:
+        """Return the new pause state; an ended replay cannot be resumed."""
+        return self._change_paused(None)
 
     def _wall_clock(self) -> float:
         return self._wall_origin + self._clock()
@@ -558,6 +631,9 @@ class ReplayThread:
         self.thread.start()
 
     def stop(self) -> None:
+        with self._timing_lock:
+            self._rebase_locked(time.monotonic())
+            self._stopped = True
         self.stop_event.set()
         if self.thread.is_alive() and threading.current_thread() is not self.thread:
             self.thread.join(timeout=2.0)
@@ -565,20 +641,24 @@ class ReplayThread:
     def _run(self) -> None:
         try:
             with SessionReader(self.path) as reader:
-                self._wall_origin = reader.header.created_at
+                with self._timing_lock:
+                    self._wall_origin = reader.header.created_at
+                    self._started = self._anchor_monotonic = time.monotonic()
                 self.store.set_limits(self.store.history_seconds, reader.header.stale_after)
-                self._started = time.monotonic()
                 for event in reader:
-                    self._next_elapsed = event.elapsed
+                    with self._timing_lock:
+                        self._next_elapsed = event.elapsed
                     while True:
-                        delay = (event.elapsed - self._clock()) / self.speed
+                        with self._timing_lock:
+                            delay = 0.25 if self._paused else (event.elapsed - self._clock_locked(time.monotonic())) / self._speed
                         # Short, interruptible waits avoid platform timeout
                         # overflow for a file with a very long idle period.
                         if self.stop_event.wait(min(0.25, max(0.0, delay))):
                             return
-                        if self._clock() >= event.elapsed:
-                            break
-                    self.elapsed = event.elapsed
+                        with self._timing_lock:
+                            if not self._paused and self._clock_locked(time.monotonic()) >= event.elapsed:
+                                self.elapsed = event.elapsed
+                                break
                     if event.snapshot is not None:
                         self.store.ingest(event.snapshot, self._wall_origin + event.elapsed, monotonic_at=event.elapsed,
                                           recorded_fresh=event.fresh)
@@ -587,11 +667,15 @@ class ReplayThread:
                     elif event.kind == "error":
                         self.store.source_error(f"REPLAY: {event.message}")
                     self.store.notify_update(self.on_update)
-                self.finished = True
+                with self._timing_lock:
+                    self.finished = True
+                    self._paused = False
                 suffix = "complete" if reader.complete else "incomplete recording"
                 self.store.complete_replay(f"REPLAY ENDED · historical data · {suffix}")
                 self.store.notify_update(self.on_update)
         except (OSError, SessionError) as exc:
-            self.finished = True
+            with self._timing_lock:
+                self.finished = True
+                self._paused = False
             self.store.source_error(f"Replay failed: {_safe_text(str(exc))}")
             self.store.notify_update(self.on_update)

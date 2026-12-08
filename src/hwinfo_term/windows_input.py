@@ -110,12 +110,17 @@ class WindowsInput:
     def decode(self, record: INPUT_RECORD) -> str:
         if record.EventType == 1:
             key = record.Event.KeyEvent
-            if not key.bKeyDown:
-                return ""
             char = key.uChar.UnicodeChar
+            # ConPTY can synthesize Unicode through Alt+numpad: the Unicode
+            # value belongs to the VK_MENU release, not the digit presses.
+            # Keep ordinary key-up records ignored to avoid duplicate text or
+            # letting the key-up half of a surrogate poison the next pair.
+            # https://github.com/microsoft/terminal/issues/18094
+            if not key.bKeyDown and not (key.wVirtualKeyCode == 0x12 and char):
+                return ""
             shift = bool(key.dwControlKeyState & 0x10)
             if char and not (char == 9 and shift):
-                return "".join(self._unicode(char) for _ in range(key.wRepeatCount))
+                return "".join(self._unicode(char) for _ in range(max(1, key.wRepeatCount)))
             sequence = "Z" if char == 9 and shift else _KEY_SEQUENCES.get(key.wVirtualKeyCode)
             if not sequence:
                 return ""
