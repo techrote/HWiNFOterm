@@ -14,7 +14,8 @@ explicitly simulated readings.
   settings and their origins, source status and actionable startup information.
 - Added JSONL recording with duration, polling-attempt and file-size bounds.
   Captures preserve selection, source errors and freshness. Size stops and
-  interrupted writes retain a complete prefix and a valid completion marker.
+  successfully recovered first interruptions finalize the retained prefix;
+  repeated interrupts or failed rollback can leave an incomplete recording.
 - Added historical replay with recorded-time history, pause/resume, adjustable
   speed and restart. The final window and source quality remain visible at EOF;
   historical samples do not evaluate live watches.

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from hwinfo_term.config import DEFAULT_CONFIG, load_config
 from hwinfo_term.hwinfo import Reading, Snapshot
+from hwinfo_term.model import TelemetryStore
 from hwinfo_term.tui import TUIApp
 
 
@@ -45,10 +46,10 @@ class WatchObservationTimingTests(unittest.TestCase):
                 patch("hwinfo_term.tui.time.monotonic", return_value=at):
             yield
 
-    def sample(self, app, value, observed, *, drawn=None, check=True, **metadata):
+    def sample(self, app, value, observed, *, accepted=None, drawn=None, check=True, **metadata):
         self.token += 1
         reading = replace(self.row, value=value, **metadata)
-        with self.clock(observed):
+        with self.clock(observed if accepted is None else accepted):
             app.store.ingest(Snapshot(self.token, {reading.key: reading}),
                              observed_at=self.origin + observed, monotonic_at=observed)
         if not check:
@@ -217,6 +218,105 @@ class WatchObservationTimingTests(unittest.TestCase):
         self.sample(app, 400.0, 14.0)
         self.assertTrue(app.config["watches"][0]["active"])
         self.assertFalse(other["active"])
+
+    def test_create_edit_or_resume_excludes_pre_action_receipts_published_afterward(self):
+        for direction, value in (("above", 900.0), ("below", 400.0)):
+            for action in ("create", "edit", "resume"):
+                with self.subTest(direction=direction, action=action):
+                    app = self.app(f"queued-{direction}-{action}", direction=direction, duration=2.0, enabled=action != "resume")
+                    if action == "create":
+                        app.config["watches"] = []
+                        app.selected_sensor = "fan"
+                    self.sample(app, 600.0, 9.0)
+                    if action != "resume":
+                        with self.clock(9.0):
+                            app._open_watch_form(edit=action == "edit")
+                            app.watch_form["direction"] = direction
+                            app.watch_form["fields"] = ["800", "500", "2"] if direction == "above" else ["500", "800", "2"]
+                    with self.clock(11.0):
+                        if action == "resume":
+                            app._toggle_watch_enabled()
+                        else:
+                            app._save_watch_form()
+                    # The provider returned this still-good sample before the
+                    # action, but publication waited behind the store lock.
+                    quality = self.sample(app, value, 10.0, accepted=11.25, drawn=11.25)
+                    watch = app.config["watches"][0]
+                    self.assertEqual(quality, "good")
+                    self.assertIsNone(watch["since"], "a later sample count does not prove a later receipt")
+                    self.sample(app, value, 11.0, accepted=11.4, drawn=11.4)
+                    self.assertIsNone(watch["since"], "equal clock ticks cannot prove post-action evidence")
+                    self.sample(app, value, 11.5)
+                    self.sample(app, value, 12.0)
+                    self.assertFalse(watch["active"])
+                    self.sample(app, value, 13.5)
+                    self.assertTrue(watch["active"])
+                    self.assertEqual([event["state"] for event in app.config["events"]], ["triggered"])
+
+    def test_resumed_active_watch_waits_for_a_post_action_rearm_receipt(self):
+        for direction, triggered, rearmed in (("above", 900.0, 400.0), ("below", 400.0, 900.0)):
+            with self.subTest(direction=direction):
+                app = self.app(f"queued-active-{direction}", direction=direction, active=True, enabled=False)
+                self.sample(app, triggered, 9.0)
+                with self.clock(11.0):
+                    app._toggle_watch_enabled()
+                self.sample(app, rearmed, 10.0, accepted=11.25, drawn=11.25)
+                watch = app.config["watches"][0]
+                self.assertTrue(watch["active"])
+                self.assertEqual(app.config["events"], [])
+                self.sample(app, rearmed, 11.5)
+                self.assertFalse(watch["active"])
+                self.assertEqual([event["state"] for event in app.config["events"]], ["cleared"])
+
+    def test_receipt_floor_does_not_hide_queued_breaking_evidence_from_other_watches(self):
+        app = self.app("queued-independent", duration=2.0, enabled=False)
+        other = self.watch(id="other", duration=5.0)
+        app.config["watches"].append(other)
+        self.sample(app, 400.0, 7.0)
+        self.sample(app, 400.0, 9.0)
+        with self.clock(11.0):
+            app._toggle_watch_enabled()
+        self.sample(app, 600.0, 10.0, accepted=11.25, drawn=11.25)
+        self.assertIsNone(other["since"], "the queued sample still interrupts the previously enabled watch")
+        self.sample(app, 400.0, 11.5)
+        self.sample(app, 400.0, 13.5)
+        self.assertTrue(app.config["watches"][0]["active"])
+        self.assertFalse(other["active"])
+        self.sample(app, 400.0, 16.5)
+        self.assertTrue(other["active"])
+
+    def test_action_boundary_uses_the_injected_provider_clock(self):
+        app = self.app("injected-clock", duration=0.0, enabled=False)
+        clock = [9.0]
+        app.store = TelemetryStore(source_mode="demo", monotonic_clock=lambda: clock[0], wall_clock=lambda: self.origin + clock[0])
+        # Match wall time for the evaluator's conservative freshness override,
+        # while deliberately leaving the UI's monotonic clock in its own domain.
+        with patch("hwinfo_term.tui.time.time", side_effect=lambda: self.origin + clock[0]):
+            app.store.ingest(Snapshot(1, {self.row.key: replace(self.row, value=600.0)}))
+            app._check_watches(*app.store.snapshot())
+            clock[0] = 11.0
+            app._toggle_watch_enabled()
+            clock[0] = 11.25
+            app.store.ingest(Snapshot(2, {self.row.key: self.row}), observed_at=self.origin + 10.0, monotonic_at=10.0)
+            app._check_watches(*app.store.snapshot())
+            self.assertFalse(app.config["watches"][0]["active"])
+            clock[0] = 11.5
+            app.store.ingest(Snapshot(3, {self.row.key: self.row}))
+            app._check_watches(*app.store.snapshot())
+            self.assertTrue(app.config["watches"][0]["active"])
+
+    def test_receipt_boundary_uses_wall_time_only_when_record_has_no_monotonic_time(self):
+        app = self.app("legacy-observation-clock", duration=0.0, enabled=False)
+        self.sample(app, 600.0, 9.0)
+        with self.clock(11.0):
+            app._toggle_watch_enabled()
+        for received, accepted, expected in ((10.0, 11.25, False), (11.5, 11.5, True)):
+            self.sample(app, 400.0, received, accepted=accepted, check=False)
+            with self.clock(accepted):
+                rows, status = app.store.snapshot()
+                rows[self.row.key].observed_monotonic = None
+                app._check_watches(rows, status)
+            self.assertEqual(app.config["watches"][0]["active"], expected)
 
 
 if __name__ == "__main__":

@@ -58,20 +58,29 @@ reusing that map cannot change what gets persisted after acceptance. Immutable
 `Reading` values can be shared.
 
 Live observation timestamps use wall time; elapsed durations also use a
-monotonic clock. Age is the maximum of zero, wall elapsed and monotonic elapsed.
+monotonic clock. Workers capture both provider clock values immediately after a
+successful read or demo generation, before waiting for the publication lock.
+A queued sample must retain its receipt age and history timestamp; acquiring
+the lock cannot make it new again. Failed reads likewise retain receipt wall
+time. Age is the maximum of zero, wall elapsed and monotonic elapsed.
 A clock rollback therefore cannot revive stale data. A backwards wall timestamp
 clears ordered chart history. Ingest registers a missed stale interval even if
-the UI never rendered during that gap.
+the UI never rendered during that gap. Status/snapshot reads refresh clocks
+after acquiring the store lock, so time spent waiting cannot return an already
+expired sample as a healthy source or postpone required retention pruning.
 
 Replay uses recorded elapsed seconds and a wall origin from the file header.
 Speed controls real scheduling, not sample spacing, history age or average
 windows. Pause freezes that cursor. Parsing delays cannot advance it past the
 next unprocessed event. Completion refreshes stale quality at the final cursor
-and freezes the retained window. Use `observation_time()` and `source_age()` for
-provider time; using the UI's real wall clock would distort replay calculations.
+and freezes the retained window. Use `observation_time()`,
+`observation_monotonic()` and `source_age()` for provider time; using the UI's
+real clock would distort replay calculations or ignore injected clock domains.
 Original recorded wall timestamps remain available for inspection and export.
 
 Relevant regressions: [model retention](../tests/test_model_retention.py),
+[poller receipt clocks](../tests/test_poller_observation_clock.py),
+[queued status reads](../tests/test_store_read_clocks.py),
 [replay controls](../tests/test_replay_controls.py) and the independent
 [session semantics oracle](../tests/test_telemetry_session_semantics.py).
 
@@ -187,6 +196,13 @@ selection and byte limits before creating output. Records are ASCII-encoded JSON
 with exact byte accounting. The optional size budget reserves 256 bytes for an
 end marker; a record that cannot fit is omitted whole.
 
+Ordinary records retain the C JSON encoder. Large catalogues, expanded metadata
+and long selection lists use incremental encoding with the same ASCII bytes,
+newline accounting and EOF allowance. Budget refusal stops before encoding an
+omitted tail; it does not validate arbitrary caller-supplied dictionaries. The
+independent line limit caps retained encoded text, while snapshot construction
+still allocates row metadata proportional to the accepted catalogue.
+
 Raw unbuffered binary writes and writer-owned immutable progress define the
 committed prefix: bytes, last event time, snapshot/fresh/error counts and EOF
 state advance together. Partial writes roll back to the previous byte offset.
@@ -285,9 +301,14 @@ historical replay observations; live pending durations depend on fresh,
 continuous observations and reset on missing, stale or unavailable input.
 Measure dwell between accepted observation timestamps, not UI processing times:
 a delayed frame cannot supply additional trigger evidence. Creating, editing or
-resuming a watch establishes its own source-sample boundary, excluding already
-accepted observations without hiding them from other watches. This boundary and
-pending duration are process-local; persisted active hysteresis state is separate.
+resuming a watch captures its own accepted-sample count and receipt-time floor
+together under the store lock. The next qualifying evidence must advance the
+count and have a strictly later receipt, excluding both already accepted samples
+and pre-action receipts queued for publication. Use the provider's monotonic
+clock domain, with a wall-time fallback only for records without a monotonic
+timestamp. This boundary does not hide evidence from other watches. Boundaries
+and pending duration are process-local; persisted active hysteresis state is
+separate.
 
 Palette drafts are independent of committed custom-theme data. Switching views
 or colour capability can reapply the draft without committing it. Explicit

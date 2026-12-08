@@ -295,9 +295,10 @@ class TUIApp:
         # A saved timestamp cannot establish uninterrupted observations at startup.
         self._watch_pending: dict[int, tuple[float, float]] = {}
         # Creating, editing or resuming a watch starts a new evidence window.
-        # A provider sample may already be queued before the next UI frame;
-        # remember that boundary per watch without hiding it from other watches.
-        self._watch_after_sample: dict[int, int] = {}
+        # A provider sample may await acceptance or its next UI frame. Keep
+        # accepted-count and receipt-clock floors without hiding other watches'
+        # evidence: (sample count, monotonic receipt time, wall-time fallback).
+        self._watch_after_sample: dict[int, tuple[int, float, float]] = {}
         for watch in self.config.get("watches", []):
             if not watch.get("active"):
                 watch["since"] = None
@@ -1060,7 +1061,7 @@ class TUIApp:
             watches[index] = item
             self.watch_index = index
         if item["enabled"]:
-            self._watch_after_sample[id(item)] = self.store.source_status().sample_count
+            self._watch_after_sample[id(item)] = self._watch_observation_boundary()
         self._selection_scroll_pending.add("alerts")
         self.overlay = None
         self.watch_form = None
@@ -1073,6 +1074,11 @@ class TUIApp:
             fields = self.watch_form["fields"]
             fields[0], fields[1] = fields[1], fields[0]
 
+    def _watch_observation_boundary(self) -> tuple[int, float, float]:
+        with self.store.lock:
+            return (self.store.source_status().sample_count,
+                    self.store.observation_monotonic(), self.store.observation_time())
+
     def _toggle_watch_enabled(self) -> None:
         watches = self.config.get("watches", [])
         if not 0 <= self.watch_index < len(watches):
@@ -1082,7 +1088,7 @@ class TUIApp:
         watch["enabled"] = not watch.get("enabled", True)
         self._watch_pending.pop(id(watch), None)
         if watch["enabled"]:
-            self._watch_after_sample[id(watch)] = self.store.source_status().sample_count
+            self._watch_after_sample[id(watch)] = self._watch_observation_boundary()
         else:
             self._watch_after_sample.pop(id(watch), None)
         if not watch.get("active"):
@@ -1334,9 +1340,12 @@ class TUIApp:
                 continue
             if not new_sample:
                 continue
+            observation_clock = record.observed_monotonic if record.observed_monotonic is not None else record.observed_at
             boundary = self._watch_after_sample.get(watch_id)
             if boundary is not None:
-                if sample_count <= boundary:
+                sample_floor, monotonic_floor, wall_floor = boundary
+                receipt_floor = monotonic_floor if record.observed_monotonic is not None else wall_floor
+                if sample_count <= sample_floor or observation_clock <= receipt_floor:
                     continue
                 self._watch_after_sample.pop(watch_id, None)
             value = record.value
@@ -1353,7 +1362,6 @@ class TUIApp:
                 self._watch_pending.pop(watch_id, None)
             elif triggers:
                 pending = self._watch_pending.get(watch_id)
-                observation_clock = record.observed_monotonic if record.observed_monotonic is not None else record.observed_at
                 if pending is None or not 0 <= observation_clock - pending[1] < self.store.stale_after:
                     watch["since"] = record.observed_at
                     pending = (observation_clock, observation_clock)
@@ -3134,6 +3142,13 @@ class TUIApp:
             self.selected_sensor_index = 0
             self._selection_scroll_pending.add("sensors")
         pinned = set(self.config.get("pinned", []))
+        label_w = max(12, int(width * 0.43)) if width > 40 else max(6, int(width * 0.45))
+        sensor_w = max(6, int(width * 0.22)) if width > 40 else max(3, int(width * 0.15))
+        show_details = not mini and width > 48
+        sensor_x = x + label_w
+        value_x = sensor_x + (sensor_w if show_details else 0)
+        value_w = max(1, width - (value_x - x) - (8 if not mini else 0))
+        state_x = x + width - 7
         if mini:
             summary = f"{len(ordered)} readings · {len(pinned)} pinned"
             canvas.put(x, y, summary, "text.secondary", "surface.tile", max_width=width)
@@ -3143,7 +3158,11 @@ class TUIApp:
             header = f"{len(ordered)}/{len(records)} readings · {self._catalog_filter_summary()} · / search · Ctrl+L clear"
             canvas.put(x, y, header, "text.secondary", "surface.base", max_width=width)
             start = y + 2
-            canvas.put(x, y + 1, "PIN  READING".ljust(max(12, int(width * .48))) + "SENSOR".ljust(max(8, int(width * .23))) + "VALUE / UNIT       STATE", "accent.secondary", "surface.base", True, max_width=width)
+            canvas.put(x, y + 1, "PIN  READING", "accent.secondary", "surface.base", True, max_width=label_w)
+            canvas.put(value_x, y + 1, "VALUE / UNIT", "accent.secondary", "surface.base", True, max_width=value_w)
+            if show_details:
+                canvas.put(sensor_x, y + 1, "SENSOR", "accent.secondary", "surface.base", True, max_width=sensor_w)
+                canvas.put(state_x, y + 1, "STATE", "accent.secondary", "surface.base", True, max_width=7)
             count = max(0, height - 2)
         count = min(count, max(0, canvas.height - 2 - start))
         selected_index = next((index for index, record in enumerate(ordered) if record.reading.key == self.selected_sensor), None)
@@ -3159,8 +3178,6 @@ class TUIApp:
             marker = "◆" if record.reading.key in pinned else "·"
             if self.ascii_only:
                 marker = "*" if record.reading.key in pinned else "."
-            label_w = max(12, int(width * 0.43)) if width > 40 else max(6, int(width * 0.45))
-            sensor_w = max(6, int(width * 0.22)) if width > 40 else max(3, int(width * 0.15))
             value_text = self._current_value(record)
             state = self.store.quality(record)
             prefix = f"{marker} "
@@ -3172,16 +3189,12 @@ class TUIApp:
                 row_bg = background if mini else row_bg
             canvas.put(x, row_y, prefix, "accent.primary" if record.reading.key in pinned else "text.disabled", row_bg, selected)
             canvas.put(x + 2, row_y, record.reading.label, row_fg, row_bg, selected or row_bold, max_width=label_w - 2)
-            if not mini and width > 48:
-                sx = x + label_w
-                canvas.put(sx, row_y, record.reading.sensor, "text.secondary", row_bg, max_width=sensor_w)
-                vx = sx + sensor_w
-            else:
-                vx = x + label_w
-            canvas.put(vx, row_y, value_text, role, row_bg, True, max_width=max(1, width - (vx - x) - (8 if not mini else 0)))
-            if not mini and width > 48:
+            if show_details:
+                canvas.put(sensor_x, row_y, record.reading.sensor, "text.secondary", row_bg, max_width=sensor_w)
+            canvas.put(value_x, row_y, value_text, role, row_bg, True, max_width=value_w)
+            if show_details:
                 state_label = "REPLAY" if state == "historical" else state.upper()
-                canvas.put(x + width - 7, row_y, state_label, "accent.secondary" if state == "historical" else "status.success" if state == "good" else "status.warning", row_bg, max_width=7)
+                canvas.put(state_x, row_y, state_label, "accent.secondary" if state == "historical" else "status.success" if state == "good" else "status.warning", row_bg, max_width=7)
             self._register(x, row_y, width, 1, "sensor_select", record.reading.key)
         if not ordered:
             text = "No matching sensors · Ctrl+L clears filters" if records else "Waiting for HWiNFO shared memory…"
@@ -4481,6 +4494,9 @@ class TUIApp:
             "Tab focus   M maximize   H hide   R restore   V move tile   0 reset layout   [ ] / - = adjust splits",
             "/ filter   P pin/unpin   Insert track history   W watch   B in-bar labels   G history groups   T theme   E palette   Q quit",
             "Sensors: S sort; K type; O pinned only; L quality; Ctrl+L clear filters. Search accepts words, quoted phrases, field:terms, and -exclusions.",
+            "Paging: PageUp/PageDown selects a visible entry on the previous/next page in Sensors, Cards, Recent, and focused dashboard Metrics/Catalog/History lists.",
+            "Wheel browsing in these lists preserves selection. Enter opens the selected reading's History; on Cards it assigns the selected slot.",
+            "Catalog actions require a reading that still matches the active filters. If a source change excludes it, reselect or use Ctrl+L to clear filters.",
             "Alerts: W add; Enter edit; Space pause/resume; X delete. In the watch form, D switches above/below, Ctrl+A clears a field, Ctrl+S saves.",
             "Alerts: Tab switches Watches and Events. Events support arrows, Home/End, PageUp/PageDown, and wheel. Enter/click opens a scrollable event snapshot; Enter/H opens its sensor history.",
             "Recent: 7 tab   ←→ group   [ ] columns   G manage metric groups   ↑↓ select metric.",

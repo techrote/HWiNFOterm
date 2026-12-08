@@ -107,6 +107,23 @@ class SensorCatalogTests(unittest.TestCase):
         self.app.overlay_query = "GPU kind:usage"
         self.assertEqual([row.reading.key for row in self.app._card_candidates(self.records)], ["demo:gpu_load"])
 
+    def test_headers_align_with_visible_row_columns_at_minimum_normal_and_wide_sizes(self):
+        original = self.records['demo:cpu_temp']
+        record = replace(original, reading=replace(original.reading, sensor='Device', label='Measurement', unit='V', value=63.25), value=63.25)
+        for width in (40, 50, 51, 100, 200):
+            with self.subTest(width=width):
+                canvas = Canvas(width, 10)
+                self.app._draw_sensors_page(canvas, width, 10, {record.reading.key: record})
+                header = ''.join(cell.char for cell in canvas.cells[6])
+                row = ''.join(cell.char for cell in canvas.cells[7])
+                self.assertEqual(header.index('VALUE'), row.index(self.app._current_value(record)))
+                if 'Device' in row:
+                    self.assertEqual(header.index('SENSOR'), row.index('Device'))
+                    self.assertEqual(header.index('STATE'), row.index('GOOD'))
+                else:
+                    self.assertNotIn('SENSOR', header)
+                    self.assertNotIn('STATE', header)
+
     def test_filter_configuration_roundtrips_and_malformed_values_fall_back(self):
         config, error = normalize(dict(DEFAULT_CONFIG, sensor_sort="value", sensor_kind="temperature", sensor_quality="problems", sensor_pinned_only=True))
         self.assertIsNone(error)

@@ -202,6 +202,11 @@ class TelemetryStore:
         with self.lock:
             return self._replay_completed_wall if self._replay_completed_wall is not None else self._wall_clock()
 
+    def observation_monotonic(self) -> float:
+        """Current provider monotonic time in the accepted samples' domain."""
+        with self.lock:
+            return self._replay_completed_clock if self._replay_completed_clock is not None else self._clock()
+
     def complete_replay(self, message: str | None = None) -> None:
         """Finish playback without presenting historical values as live data.
 
@@ -467,8 +472,8 @@ class TelemetryStore:
             return "historical" if self.source_mode == "replay" else "good"
 
     def snapshot(self) -> tuple[dict[str, SensorRecord], SourceStatus]:
-        now, clock = self._wall_clock(), self._clock()
         with self.lock:
+            now, clock = self._wall_clock(), self._clock()
             self._refresh_for_read_locked(now, clock)
             rows = {
                 key: SensorRecord(record.reading, record.value, record.observed_at, deque(), record.observed_monotonic)
@@ -483,8 +488,8 @@ class TelemetryStore:
         The returned mutable dataclass is independent of the store, so a
         headless consumer can inspect it without sharing internal state.
         """
-        now, clock = self._wall_clock(), self._clock()
         with self.lock:
+            now, clock = self._wall_clock(), self._clock()
             self._refresh_for_read_locked(now, clock)
             return replace(self.status)
 
@@ -649,22 +654,27 @@ class ReaderThread:
             error = None
             try:
                 snapshot = self._read_guard.read(read_snapshot)
+                # Receipt precedes any delay waiting for the publication lock.
+                # Use the store's clocks so injected time domains stay coherent.
+                observed_at, observed_clock = self.store._wall_clock(), self.store._clock()
                 with self.store.lock:
                     # A native call or another store consumer may outlast the
                     # bounded stop join. Discard work still queued at shutdown.
                     if self.stop_event.is_set():
                         return
-                    self.store.ingest(snapshot)
+                    self.store.ingest(snapshot, observed_at=observed_at, monotonic_at=observed_clock)
                 failures = 0
             except SharedMemoryError as exc:
+                error_at = self.store._wall_clock()
                 error = str(exc)
             except (OSError, ValueError, OverflowError) as exc:
+                error_at = self.store._wall_clock()
                 error = f"Shared-memory read failed: {type(exc).__name__}"
             if error is not None:
                 with self.store.lock:
                     if self.stop_event.is_set():
                         return
-                    self.store.source_error(error)
+                    self.store.source_error(error, now=error_at)
                 failures += 1
             if self.stop_event.is_set():
                 return
@@ -741,10 +751,11 @@ class DemoThread:
                 return
             sequence += 1
             snapshot = demo_snapshot(sequence)
+            observed_at, observed_clock = self.store._wall_clock(), self.store._clock()
             with self.store.lock:
                 if self.stop_event.is_set():
                     return
-                self.store.ingest(snapshot)
+                self.store.ingest(snapshot, observed_at=observed_at, monotonic_at=observed_clock)
             if self.stop_event.is_set():
                 return
             self.store.notify_update(self.on_update)

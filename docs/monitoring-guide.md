@@ -59,6 +59,8 @@ Sensor and card queries accept up to 4,096 characters. Oversized insertions are 
 
 `S` cycles sorting by category, device, label and value. Value sorting groups readings by unit before comparing numbers, so temperatures, percentages and fan speeds do not compete in one numerical ranking. `L` cycles all readings, available values and readings with a stale, missing or unavailable state. All these catalog preferences persist with the layout.
 
+Catalog actions use a selection that still matches these filters. If a source update or metadata change excludes the selected reading, `P`, `W`, `Insert`, `Enter` and double-click actions cannot reuse it. Select another matching reading, or use `Ctrl+L` to clear the filters.
+
 For scripting, list stable keys with `--scan` and select exact keys with repeated `--sensor` options:
 
 ```powershell
@@ -83,6 +85,8 @@ Plain scans retain complete stable keys, including long keys that share a prefix
 The dashboard (`1`) keeps four independently managed tiles: live metrics, the catalog, history and watches. `Tab` changes focus; `M` maximizes the focused tile; `H` hides it; `R` restores hidden tiles. Drag dividers or use `[` / `]` and `-` / `=` to change their proportions. A small terminal switches to one focused tile instead of requiring a large window.
 
 Pin a selected reading with `P`. Double-clicking a sensor row also adds it to Live Metrics. All pinned readings remain reachable by scrolling or keyboard selection. Double-click a metric, or press `Insert` for the selected reading, to add it to Recent History; its chart then appears in the Recent grid (`7`). `Delete` removes a focused Live Metrics or Recent/History tile entry. Recent retains up to 256 entries without evicting an older entry when a ninth is added. `G` manages named Recent groups. Chart heights, styles, groups, column widths and the optional 1-minute and 5-minute averages remain adjustable.
+
+In Sensors, Cards, Recent and the focused dashboard Metrics/Catalog/History lists, `PageUp` / `PageDown` moves to the previous or next page and keeps the selection visible. The mouse wheel browses independently without changing the selected reading. `Enter` opens that reading's History in Sensors, Recent and those dashboard tiles; on Cards it opens the selected slot's assignment picker.
 
 Cards (`8`) keeps its own ordered assignments. It initially copies Recent but can then be changed independently, including showing the same reading in several slots.
 
