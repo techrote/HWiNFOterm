@@ -23,7 +23,7 @@ from typing import Any, BinaryIO, Callable, Iterator, TextIO
 from . import __version__
 from .hwinfo import MAX_READING_COUNT, MAX_READING_KEY_LENGTH, ReadRecoveryGuard, Reading, SharedMemoryError, Snapshot
 from .model import TelemetryStore
-from .queries import QueryTerm, compile_query, matches_reading
+from .queries import MAX_QUERY_LENGTH, QueryTerm, compile_query, matches_reading
 from .terminal import _safe_text
 
 
@@ -149,7 +149,7 @@ def _reading(raw: Any) -> Reading:
 def _selection(raw: Any) -> tuple[str, tuple[str, ...]]:
     if not isinstance(raw, dict):
         raise SessionError("recording selection must be an object")
-    query = _string(raw.get("query", ""), "selection query", 4096)
+    query = _string(raw.get("query", ""), "selection query", MAX_QUERY_LENGTH)
     keys = raw.get("keys", [])
     if not isinstance(keys, list) or len(keys) > MAX_READING_COUNT:
         raise SessionError(f"selection keys must be a list of at most {MAX_READING_COUNT} items")

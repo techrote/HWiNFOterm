@@ -22,10 +22,10 @@ from pathlib import Path
 from build_portable import _zip_bytes
 from build_standalone import LAUNCHER, runtime_lock, runtime_metadata
 from qualify_windows_console import qualify as qualify_console
-from verify_portable import EXPECTED_FILES, _archive_files, _check_hashes, _json_cli, exercise_session_commands, inspect_archive as inspect_application
+from verify_portable import EXPECTED_FILES, _archive_files, _check_hashes, _json_cli, _read_archive_bytes, exercise_session_commands, inspect_archive as inspect_application
 
 
-def inspect_archive(path: Path) -> tuple[dict[str, bytes], dict[str, object]]:
+def inspect_archive(path: Path | io.BytesIO) -> tuple[dict[str, bytes], dict[str, object]]:
     lock = runtime_lock()
     expected = {"application/" + name for name in EXPECTED_FILES} | {"runtime/" + name for name in lock["files"]}
     expected.update({"Start-HWiNFOterm.cmd", "README-STANDALONE.txt", "manifest-standalone.json"})
@@ -122,9 +122,10 @@ def _probe(executable: Path, application: Path, cwd: Path, environment: dict[str
 
 
 def qualify(path: Path, *, inspect_only: bool = False) -> dict[str, object]:
-    files, manifest = inspect_archive(path)
+    contents = _read_archive_bytes(path)
+    files, manifest = inspect_archive(io.BytesIO(contents))
     report: dict[str, object] = {
-        "result": "structure-pass", "archive": path.name, "archive_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "result": "structure-pass", "archive": path.name, "archive_sha256": hashlib.sha256(contents).hexdigest(),
         "source": manifest["source"], "version": manifest["version"], "runtime": manifest["runtime"],
         "application_archive_sha256": manifest["application_archive_sha256"],
         "verified_runtime_files": len(runtime_lock()["files"]), "runtime_executed": False,

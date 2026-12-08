@@ -61,6 +61,12 @@
       "remote": "d563a7a1c15cf0ed86982447054429b097b316eb",
       "tree": "15374e74e2fe4231bcf85fd70304be02a40389b4",
       "purpose": "Real compact Cards and Recent terminal qualification"
+    },
+    {
+      "local": "7292ca7342bdcaf9c679fe74245a26e0f9a07da9",
+      "remote": "53d04205509f82db8d0e6e275226cea2ae2f6574",
+      "tree": "3ce9d5e1d758aab3fe2f68c76b93ab6ebd5b6e61",
+      "purpose": "Real compact dedicated History terminal qualification"
     }
   ]
 }

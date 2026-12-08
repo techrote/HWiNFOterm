@@ -641,18 +641,36 @@ class ReaderThread:
         failures = 0
         while not self.stop_event.is_set():
             self._wake_event.clear()
+            # stop() can run after the loop condition but before clear(). Its
+            # wake must not be lost, followed by another read or backoff wait.
+            if self.stop_event.is_set():
+                return
             started = time.monotonic()
+            error = None
             try:
                 snapshot = self._read_guard.read(read_snapshot)
-                self.store.ingest(snapshot)
+                with self.store.lock:
+                    # A native call or another store consumer may outlast the
+                    # bounded stop join. Discard work still queued at shutdown.
+                    if self.stop_event.is_set():
+                        return
+                    self.store.ingest(snapshot)
                 failures = 0
             except SharedMemoryError as exc:
-                failures += 1
-                self.store.source_error(str(exc))
+                error = str(exc)
             except (OSError, ValueError, OverflowError) as exc:
+                error = f"Shared-memory read failed: {type(exc).__name__}"
+            if error is not None:
+                with self.store.lock:
+                    if self.stop_event.is_set():
+                        return
+                    self.store.source_error(error)
                 failures += 1
-                self.store.source_error(f"Shared-memory read failed: {type(exc).__name__}")
+            if self.stop_event.is_set():
+                return
             self.store.notify_update(self.on_update)
+            if self.stop_event.is_set():
+                return
             delay = min(15.0, self.interval * (2 ** min(failures, 4)))
             self._wake_event.wait(max(0.05, delay - (time.monotonic() - started)))
 
@@ -719,7 +737,17 @@ class DemoThread:
         sequence = 0
         while not self.stop_event.is_set():
             self._wake_event.clear()
+            if self.stop_event.is_set():
+                return
             sequence += 1
-            self.store.ingest(demo_snapshot(sequence))
+            snapshot = demo_snapshot(sequence)
+            with self.store.lock:
+                if self.stop_event.is_set():
+                    return
+                self.store.ingest(snapshot)
+            if self.stop_event.is_set():
+                return
             self.store.notify_update(self.on_update)
+            if self.stop_event.is_set():
+                return
             self._wake_event.wait(self.interval)

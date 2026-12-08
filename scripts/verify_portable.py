@@ -23,7 +23,18 @@ EXPECTED_FILES = {"hwinfo-term.pyz", "hwinfo-term.py", "Start-HWiNFOterm.cmd", "
 MAX_PACKAGE_BYTES = 64 * 1024 * 1024
 
 
+def _read_archive_bytes(path: Path, *, limit: int = MAX_PACKAGE_BYTES) -> bytes:
+    """Capture bounded input once so the report hashes the bytes inspected."""
+    with path.open("rb") as handle:
+        contents = handle.read(limit + 1)
+    if len(contents) > limit:
+        raise ValueError(f"Archive input exceeds the {limit // (1024 * 1024)} MiB validation limit")
+    return contents
+
+
 def _archive_files(source: Path | io.BytesIO, *, expected: set[str] | None = None) -> dict[str, bytes]:
+    if isinstance(source, Path):
+        source = io.BytesIO(_read_archive_bytes(source))
     with zipfile.ZipFile(source) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)) or (expected is not None and set(names) != expected):
@@ -50,7 +61,8 @@ def _check_hashes(files: dict[str, bytes], hashes: object) -> None:
 
 def _verify_wheel(path: Path, manifest: dict[str, object]) -> dict[str, object]:
     """Establish that the alternate installation contains the same modules."""
-    files = _archive_files(path)
+    contents = _read_archive_bytes(path)
+    files = _archive_files(io.BytesIO(contents))
     expected = {name: entry for name, entry in manifest["modules"].items() if name.startswith("hwinfo_term/")}
     packaged = {name: data for name, data in files.items() if name.startswith("hwinfo_term/")}
     _check_hashes(packaged, expected)
@@ -73,7 +85,7 @@ def _verify_wheel(path: Path, manifest: dict[str, object]) -> dict[str, object]:
         raise ValueError("Wheel console command does not launch the qualified application")
     return {
         "filename": path.name,
-        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "sha256": hashlib.sha256(contents).hexdigest(),
         "version": metadata["Version"],
         "matched_application_modules": len(packaged),
     }
@@ -174,7 +186,8 @@ def inspect_archive(path: Path | io.BytesIO) -> tuple[dict[str, bytes], dict[str
 
 
 def verify(path: Path, *, wheel: Path | None = None) -> dict[str, object]:
-    files, manifest = inspect_archive(path)
+    contents = _read_archive_bytes(path)
+    files, manifest = inspect_archive(io.BytesIO(contents))
     version = manifest["version"]
     wheel_report = _verify_wheel(wheel, manifest) if wheel is not None else None
 
@@ -221,7 +234,7 @@ def verify(path: Path, *, wheel: Path | None = None) -> dict[str, object]:
     return {
         "result": "pass",
         "archive": path.name,
-        "archive_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "archive_sha256": hashlib.sha256(contents).hexdigest(),
         "version": manifest["version"],
         "source": manifest["source"],
         "platform": sys.platform,

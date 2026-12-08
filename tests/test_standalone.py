@@ -94,6 +94,23 @@ class StandaloneDistributionTests(unittest.TestCase):
         self.assertEqual(report["verified_runtime_files"], len(self.lock["files"]))
         run.assert_not_called()
 
+    def test_input_replacement_cannot_change_the_digest_of_validated_bytes(self):
+        archive = self.root / "replace-after-inspection.zip"
+        original_bytes = self.outputs["archive"].read_bytes()
+        archive.write_bytes(original_bytes)
+        inspect = verifier.inspect_archive
+
+        def replace_after_inspection(source):
+            result = inspect(source)
+            archive.write_bytes(b"Replacement input, never validated and not a ZIP.")
+            return result
+
+        with patch.object(verifier, "inspect_archive", side_effect=replace_after_inspection):
+            report = verifier.qualify(archive, inspect_only=True)
+        self.assertEqual(report["result"], "structure-pass")
+        self.assertEqual(report["archive_sha256"], hashlib.sha256(original_bytes).hexdigest())
+        self.assertNotEqual(report["archive_sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
+
     def test_inner_application_and_every_runtime_byte_are_preserved(self):
         files, manifest = verifier.inspect_archive(self.outputs["archive"])
         inner = {name.removeprefix("application/"): content for name, content in files.items() if name.startswith("application/")}

@@ -10,10 +10,11 @@ import time
 from pathlib import Path
 
 from . import __version__
-from .config import default_state_dir, load_config
+from .config import default_state_dir, load_config, startup_config
 from .diagnostics import diagnostic_report
-from .hwinfo import SharedMemoryError, read_snapshot
+from .hwinfo import MAX_READING_KEY_LENGTH, SharedMemoryError, read_snapshot
 from .model import demo_snapshot
+from .queries import MAX_QUERY_LENGTH
 from .sessions import SessionError, capture_session, export_csv, inspect_session, select_snapshot, snapshot_document
 from .terminal import _safe_text
 from .tui import TUIApp
@@ -107,6 +108,22 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _sensor_query(value: str) -> str:
+    if len(value) > MAX_QUERY_LENGTH:
+        raise argparse.ArgumentTypeError(f"must contain at most {MAX_QUERY_LENGTH} characters")
+    if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+        raise argparse.ArgumentTypeError("must contain valid Unicode text")
+    return value
+
+
+def _sensor_key(value: str) -> str:
+    if not value or len(value) > MAX_READING_KEY_LENGTH:
+        raise argparse.ArgumentTypeError(f"must contain 1 to {MAX_READING_KEY_LENGTH} characters")
+    if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+        raise argparse.ArgumentTypeError("must contain valid Unicode text")
+    return value
+
+
 class _TerminalArgumentParser(argparse.ArgumentParser):
     def _print_message(self, message, file=None):
         # argparse writes help, usage and errors directly; use the same
@@ -142,8 +159,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--samples", type=_positive_int, metavar="COUNT", help="stop --record after this many poll attempts, including source errors")
     parser.add_argument("--max-size-mib", type=_positive_int, metavar="MIB", help="stop --record cleanly before this file-size budget (1-1048576 MiB; default unlimited)")
     parser.add_argument("--speed", type=_positive_float, default=None, metavar="FACTOR", help="replay speed, 0.1–100 (default 1)")
-    parser.add_argument("--filter", default="", metavar="QUERY", help="sensor query: words, quoted phrases, kind:/unit:/sensor:/label:/key: and -exclusions")
-    parser.add_argument("--sensor", action="append", default=[], metavar="KEY", help="select an exact stable key for snapshots, recording, summaries or CSV; repeatable")
+    parser.add_argument("--filter", type=_sensor_query, default="", metavar="QUERY", help="sensor query: words, quoted phrases, kind:/unit:/sensor:/label:/key: and -exclusions (up to 4096 characters)")
+    parser.add_argument("--sensor", type=_sensor_key, action="append", default=[], metavar="KEY", help="select an exact stable key for snapshots, recording, summaries or CSV; repeatable")
     parser.add_argument("--json", action="store_true", help="emit a snapshot, diagnostic report or session summary as JSON")
     return parser
 
@@ -157,8 +174,8 @@ def _state_directory(args: argparse.Namespace) -> Path:
 
 def _record(args: argparse.Namespace) -> int:
     config, config_warning = load_config(_state_directory(args))
-    interval = min(5.0, max(0.25, args.poll_interval if args.poll_interval is not None else config["poll_interval"]))
-    stale_after = min(120.0, max(1.0, args.stale_after if args.stale_after is not None else config["stale_after"]))
+    config = startup_config(config, **_startup_options(args))
+    interval, stale_after = config["poll_interval"], config["stale_after"]
     sequence = 0
 
     def read():
@@ -246,8 +263,18 @@ def _summary(args: argparse.Namespace) -> int:
     return 0
 
 
+def _startup_options(args: argparse.Namespace) -> dict[str, object]:
+    return {
+        "poll_interval": args.poll_interval, "stale_after": args.stale_after,
+        "history_seconds": args.history_seconds, "colour_mode": args.color,
+        "ascii_only": True if args.ascii else None,
+        "mouse": False if args.no_mouse else None,
+    }
+
+
 def _doctor(args: argparse.Namespace) -> int:
-    report = diagnostic_report(_state_directory(args), demo=args.demo, replay=args.replay, read=read_snapshot)
+    report = diagnostic_report(_state_directory(args), demo=args.demo, replay=args.replay,
+                               read=read_snapshot, **_startup_options(args))
     if args.json:
         _print(json.dumps(report, ensure_ascii=True, allow_nan=False, indent=2))
     else:
@@ -255,6 +282,11 @@ def _doctor(args: argparse.Namespace) -> int:
         for check in report["checks"]:
             _print(f"[{check['status'].upper()}] {check['name']}: {_safe_text(check['message'])}")
         _print(f"Settings: {_safe_text(report['state_dir'])}")
+        settings = report.get("settings", {})
+        if settings.get("poll_interval") is not None:
+            origin = report["settings_origin"]
+            _print(f"Effective timing: poll interval {settings['poll_interval']} s ({origin['poll_interval']}); "
+                   f"stale timeout {settings['stale_after']} s ({origin['stale_after']}).")
     return 0 if report["ok"] else 2
 
 
@@ -307,14 +339,7 @@ def _main(argv: list[str] | None = None) -> int:
             return 2
     state_dir = _state_directory(args)
     config, config_error = load_config(state_dir)
-    if args.poll_interval is not None:
-        config["poll_interval"] = min(5.0, max(0.25, args.poll_interval))
-    if args.stale_after is not None:
-        config["stale_after"] = min(120.0, max(1.0, args.stale_after))
-    if args.history_seconds is not None:
-        config["history_seconds"] = min(86_400, max(30, args.history_seconds))
-    if args.color is not None:
-        config["colour_mode"] = args.color
+    config = startup_config(config, **_startup_options(args))
     if args.filter:
         config["filter_text"] = args.filter
     replay_options = {"replay_path": args.replay, "replay_speed": args.speed or 1.0} if args.replay is not None else {}

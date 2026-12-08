@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import __version__
-from .config import config_path, load_config
+from .config import config_path, load_config, startup_config
 from .hwinfo import MAPPING_NAME, MUTEX_NAME, SharedMemoryError, Snapshot
 from .sessions import SessionError, inspect_session
 
@@ -20,6 +20,12 @@ def diagnostic_report(
     demo: bool = False,
     replay: Path | None = None,
     read: Callable[[], Snapshot],
+    poll_interval: float | None = None,
+    stale_after: float | None = None,
+    history_seconds: int | None = None,
+    colour_mode: str | None = None,
+    ascii_only: bool | None = None,
+    mouse: bool | None = None,
 ) -> dict[str, Any]:
     """Inspect startup conditions without changing settings or HWiNFO state."""
     checks: list[dict[str, str]] = []
@@ -33,6 +39,15 @@ def diagnostic_report(
     if os.name == "nt" and interactive:
         add("windows_terminal", "ok" if os.environ.get("WT_SESSION") else "info", "Windows Terminal detected" if os.environ.get("WT_SESSION") else "Use Windows Terminal for the dashboard's VT keyboard, mouse and colour support")
     cfg, warning = load_config(state_dir)
+    fields = ("poll_interval", "stale_after", "history_seconds", "colour_mode", "mouse", "ascii")
+    saved_settings = {key: cfg[key] for key in fields}
+    effective = startup_config(cfg, poll_interval=poll_interval, stale_after=stale_after,
+                               history_seconds=history_seconds, colour_mode=colour_mode,
+                               ascii_only=ascii_only, mouse=mouse)
+    options = {"poll_interval": poll_interval, "stale_after": stale_after,
+               "history_seconds": history_seconds, "colour_mode": colour_mode,
+               "ascii": ascii_only, "mouse": mouse}
+    settings_origin = {key: "command line" if options[key] is not None else "saved/defaults" for key in fields}
     path = config_path(state_dir)
     if warning:
         add("configuration", "warning", warning)
@@ -42,8 +57,14 @@ def diagnostic_report(
         add("configuration", "info", "First-run defaults; no settings have been written")
     source: dict[str, Any] = {"mode": "replay" if replay is not None else "demo" if demo else "live"}
     if replay is not None:
+        source["historical"] = True
+        for key in ("poll_interval", "stale_after"):
+            effective[key], settings_origin[key] = None, "unavailable"
         try:
             summary = inspect_session(replay)
+            for key in ("poll_interval", "stale_after"):
+                effective[key] = getattr(summary.header, key)
+                settings_origin[key] = "recording"
             source.update(provider=summary.header.provider, historical=True, snapshots=summary.snapshots,
                           fresh_samples=summary.fresh_samples,
                           errors=summary.errors, elapsed_seconds=summary.elapsed, complete=summary.complete,
@@ -73,6 +94,7 @@ def diagnostic_report(
         "application": "HWiNFOterm", "version": __version__,
         "platform": platform.system(), "python": platform.python_version(),
         "state_dir": str(state_dir), "source": source,
-        "settings": {key: cfg[key] for key in ("poll_interval", "stale_after", "history_seconds", "colour_mode", "mouse", "ascii")},
+        "settings": {key: effective[key] for key in fields},
+        "saved_settings": saved_settings, "settings_origin": settings_origin,
         "checks": checks, "ok": not any(check["status"] == "error" for check in checks),
     }
