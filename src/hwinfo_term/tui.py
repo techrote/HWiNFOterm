@@ -240,6 +240,7 @@ class TUIApp:
         self.tile_scroll["cards"] = 0
         self._selection_scroll_pending: set[str] = set()
         self._collection_layouts: dict[str, tuple[int, tuple[int, ...], int]] = {}
+        self._stack_layouts: dict[str, tuple[tuple[int, ...], int]] = {}
         self.tile_order = [tile for tile in config.get("tile_order", TILES) if tile in TILES]
         for tile in TILES:
             if tile not in self.tile_order:
@@ -464,6 +465,9 @@ class TUIApp:
         if self.overlay == "palette":
             self.overlay = None
             self.overlay_query = ""
+        if command_id in {"sensor.pin_toggle", "metrics.remove_selected", "history.track_selected", "watch.add"}:
+            if not self._catalog_action_allowed():
+                return
         if command_id.startswith("view."):
             self.view = command_id.split(".", 1)[1]
             if self.view in TILES:
@@ -1880,7 +1884,9 @@ class TUIApp:
             self._move_selection(-1 if key == "up" else 1)
             return
         if key == "pageup" or key == "pagedown":
-            self._scroll(-1 if key == "pageup" else 1, page=True)
+            self._page_selection(-1 if key == "pageup" else 1)
+            return
+        if key == "enter" and not self._catalog_action_allowed():
             return
         if key == "enter" and self.selected_sensor:
             self._dispatch("view.history")
@@ -1970,6 +1976,94 @@ class TUIApp:
             return [self._card_record(records, key) for key in self.config.get("history_keys", [])], "history"
         return self._ordered_records(records), "sensors"
 
+    def _page_selection(self, direction: int) -> None:
+        """Keyboard pages move the action target with its visible viewport."""
+        if self.view in {"source", "help", "theme"}:
+            self._scroll(direction, page=True)
+            return
+        if self.view == "history":
+            # The dedicated inspector displays one reading at a time.
+            self._move_selection(direction)
+            return
+        if self.view == "alerts" and self.alerts_show_events:
+            self.event_index = self._page_position("events", len(self.config.get("events", [])), self.event_index, direction)
+            return
+        if self.view == "alerts" or (self.view == "dashboard" and self.focused_tile == "alerts"):
+            self.watch_index = self._page_position("alerts", len(self.config.get("watches", [])), self.watch_index, direction)
+            return
+        if self.view == "cards":
+            keys = self.config.get("cards_keys", [])
+            if keys:
+                self.cards_selected_index = self._page_position("cards", len(keys), self.cards_selected_index or 0, direction, keys)
+                self.selected_sensor = keys[self.cards_selected_index]
+            return
+        if self.view == "recent":
+            keys, target = self._active_history_keys(), "recent"
+        else:
+            records, _ = self.store.snapshot()
+            ordered, target = self._navigation_records(records)
+            keys = [record.reading.key for record in ordered]
+        if keys:
+            index = keys.index(self.selected_sensor) if self.selected_sensor in keys else 0
+            index = self._page_position(target, len(keys), index, direction, keys)
+            self.selected_sensor_index = index
+            self.selected_sensor = keys[index]
+
+    @staticmethod
+    def _page_span(heights: list[int] | tuple[int, ...], start: int, available: int, direction: int = 1,
+                   *, partial: bool = False, minimum: int = 1) -> int:
+        count = 0
+        for index in range(start, len(heights) if direction > 0 else -1, direction):
+            if not 0 <= index < len(heights) or available < minimum:
+                break
+            size = heights[index]
+            if count and size > available and not (partial and direction > 0):
+                break
+            count += 1
+            available -= size
+        return count
+
+    def _page_position(self, target: str, total: int, index: int, direction: int, keys: list[str] | None = None) -> int:
+        if total <= 0:
+            return 0
+        index = min(total - 1, max(0, index))
+        layout = self._collection_layouts.get(target)
+        if keys and layout and layout[0] > 0:
+            columns, widths, available = layout
+            offset = self._grid_offset(target, keys, columns, list(widths), available, index)
+            heights = [[self._card_height(key, widths[column]) for key in keys[column::columns]]
+                       for column in range(columns)]
+
+            def span(start: int, step: int = 1) -> int:
+                counts = [self._page_span(column, start, available, step, partial=True, minimum=6) for column in heights]
+                return min((count for count in counts if count), default=1)
+
+            rows = math.ceil(total / columns)
+            following = min(rows - 1, offset + span(offset)) if direction > 0 else max(0, offset - span(offset - 1, -1))
+            relative = min(span(following) - 1, max(0, index // columns - offset))
+            position = min(total - 1, (following + relative) * columns + index % columns)
+        elif target in self._stack_layouts and len(self._stack_layouts[target][0]) == total:
+            heights, available = self._stack_layouts[target]
+            offset = self._stack_offset(target, list(heights), available, index)
+            following = (min(total - 1, offset + max(1, self._page_span(heights, offset, available))) if direction > 0
+                         else max(0, offset - max(1, self._page_span(heights, offset - 1, available, -1))))
+            count = max(1, self._page_span(heights, following, available))
+            position = following + min(count - 1, max(0, index - offset))
+        elif target in self._page_sizes:
+            capacity = self._page_sizes[target]
+            offset = self._list_offset(target, total, capacity, index)
+            following = min(max(0, total - capacity), max(0, offset + direction * capacity))
+            position = min(total - 1, following + min(capacity - 1, max(0, index - offset)))
+        else:
+            # Before the first render there is no measured viewport yet.
+            self._selection_scroll_pending.add(target)
+            return min(total - 1, max(0, index + direction * 6))
+        self.tile_scroll[target] = following
+        self._selection_scroll_pending.discard(target)
+        if following == offset:
+            return total - 1 if direction > 0 else 0
+        return position
+
     def _move_recent_selection(self, delta: int) -> None:
         keys = self._active_history_keys()
         if not keys:
@@ -2039,6 +2133,7 @@ class TUIApp:
 
     def _list_offset(self, target: str, total: int, capacity: int, selected: int | None = None) -> int:
         capacity = max(1, capacity)
+        self._page_sizes[target] = capacity
         offset = min(max(0, total - capacity), max(0, self.tile_scroll.get(target, 0)))
         if target in self._selection_scroll_pending:
             self._selection_scroll_pending.discard(target)
@@ -2051,6 +2146,7 @@ class TUIApp:
         return offset
 
     def _stack_offset(self, target: str, heights: list[int], capacity: int, selected: int | None) -> int:
+        self._stack_layouts[target] = (tuple(heights), capacity)
         offset = min(max(0, len(heights) - 1), max(0, self.tile_scroll.get(target, 0)))
         if target in self._selection_scroll_pending:
             self._selection_scroll_pending.discard(target)
@@ -2291,6 +2387,9 @@ class TUIApp:
             )
             self.last_click = None if is_double else (now, hit.action, hit.payload)
             self._activate_hit(hit)
+            if hit.action == "sensor_select" and not self._catalog_action_allowed():
+                self.last_click = None
+                return
             if is_double:
                 if hit.action == "sensor_select":
                     self._add_metric(str(hit.payload))
@@ -2830,6 +2929,22 @@ class TUIApp:
 
         return sorted(rows, key=order)
 
+    def _catalog_focused(self) -> bool:
+        return self.view == "sensors" or (self.view == "dashboard" and self.focused_tile == "sensors")
+
+    def _catalog_action_allowed(self) -> bool:
+        if not self._catalog_focused():
+            return True
+        records, _ = self.store.snapshot()
+        # Wheel browsing moves the viewport independently of deliberate selection.
+        if self.selected_sensor is not None and any(row.reading.key == self.selected_sensor for row in self._ordered_records(records)):
+            return True
+        # A source update can invalidate a filter match between drawing and
+        # handling input. Do not silently retarget this action to another row.
+        self.selected_sensor = None
+        self._message("No selection; choose a matching sensor")
+        return False
+
     def _catalog_changed(self) -> None:
         records, _ = self.store.snapshot()
         rows = self._ordered_records(records)
@@ -3014,6 +3129,10 @@ class TUIApp:
         if width < 8 or height < 1:
             return
         ordered = self._ordered_records(records)
+        if self._catalog_focused() and self.selected_sensor not in {row.reading.key for row in ordered}:
+            self.selected_sensor = ordered[0].reading.key if ordered else None
+            self.selected_sensor_index = 0
+            self._selection_scroll_pending.add("sensors")
         pinned = set(self.config.get("pinned", []))
         if mini:
             summary = f"{len(ordered)} readings · {len(pinned)} pinned"
@@ -3506,9 +3625,11 @@ class TUIApp:
             keys = self.config.setdefault("history_keys", [])
             history_records = [self._card_record(records, key) for key in keys]
             if not history_records:
-                message = "Double-click a live metric to add it here" if records else "History appears after the first HWiNFO update."
-                canvas.put(x, y, message, "text.secondary", "surface.tile", max_width=width)
-                if height > 1 and records:
+                if not records:
+                    self._draw_empty_history(canvas, x, y, width, height, "surface.tile")
+                    return
+                canvas.put(x, y, "Double-click a metric to add it here", "text.secondary", "surface.tile", max_width=width)
+                if height > 1:
                     canvas.put(x, y + 1, "Double-right-click a row to remove it", "text.disabled", "surface.tile", max_width=width)
                 return
             selected_record = next((record for record in history_records if record.reading.key == self.selected_sensor), history_records[0])
@@ -3570,7 +3691,7 @@ class TUIApp:
             record = featured[0] if featured else next(iter(records.values()))
             self.selected_sensor = record.reading.key
         if not record:
-            canvas.put(x, y, "History appears after the first HWiNFO update.", "text.secondary", "surface.tile", max_width=width)
+            self._draw_empty_history(canvas, x, y, width, height, "surface.tile")
             return
         values = self._history_values(record.reading.key)
         nums = [value for _, value in values]
@@ -3757,9 +3878,6 @@ class TUIApp:
             x += len(label) + 1
         table_y = 5
         self._draw_sensor_table(canvas, 1, table_y, width - 2, height - table_y - 2, records, mini=False)
-        ordered = self._ordered_records(records)
-        if ordered and self.selected_sensor not in [record.reading.key for record in ordered]:
-            self.selected_sensor = ordered[0].reading.key
 
     def _draw_history_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord]) -> None:
         if records and not self.selected_sensor:
@@ -3776,7 +3894,7 @@ class TUIApp:
     def _draw_compact_history(self, canvas: Canvas, x: int, y: int, width: int, height: int,
                               records: dict[str, SensorRecord]) -> None:
         if not self.selected_sensor:
-            canvas.put(x, y, "History appears after a source update", "text.secondary", "surface.base", max_width=width)
+            self._draw_empty_history(canvas, x, y, width, height, "surface.base")
             return
         record = self._card_record(records, self.selected_sensor)
         label = f"{record.reading.label} · {record.reading.sensor}"
@@ -3805,6 +3923,23 @@ class TUIApp:
             canvas.put(x, y + 2, message, "text.disabled", "surface.base", max_width=width)
             summary = f"{self._history_axis_label()} · {len(samples)} retained samples"
         canvas.put(x, y + height - 1, summary, "text.secondary", "surface.base", max_width=width)
+
+    def _draw_empty_history(self, canvas: Canvas, x: int, y: int, width: int, height: int, background: str) -> None:
+        if self.store.source_mode == "replay":
+            complete = getattr(getattr(self.reader, "info", None), "complete", None)
+            ended = bool(getattr(self.reader, "finished", False)) and complete is True
+            message = "Replay ended: no readings available" if ended else "No recorded readings available"
+        elif self.store.source_mode == "demo":
+            message = "No synthetic readings available"
+        else:
+            message = "No HWiNFO readings available"
+        canvas.put(x, y, message, "text.secondary", background, max_width=width)
+        button = "[6 Source]"
+        if height > 1 and width >= len(button):
+            canvas.put(x, y + 1, button, "accent.secondary", background, True)
+            self._register(x, y + 1, len(button), 1, "command", "view.source")
+            canvas.put(x + len(button) + 1, y + 1, "status and controls", "text.secondary", background,
+                       max_width=width - len(button) - 1)
 
     def _draw_recent_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord]) -> None:
         self._initialize_recent_history(records)

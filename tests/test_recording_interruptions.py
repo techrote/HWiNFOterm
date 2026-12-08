@@ -101,6 +101,43 @@ class RecordingInterruptionTests(unittest.TestCase):
         self.assertEqual(summary.last_snapshot.readings["cpu"].value, 1.0)
         self.assertEqual(summary.statistics[0]["covered_seconds"], 0.0)
 
+    def test_first_interrupt_while_marking_write_pending_enters_the_rollback_scope(self):
+        interrupted = False
+
+        def interrupt_pending(writer, name, value):
+            nonlocal interrupted
+            object.__setattr__(writer, name, value)
+            # Model an asynchronous interrupt immediately after the ordinary
+            # attribute assignment, before the first physical byte is written.
+            if name == "_pending_write" and value is True and not interrupted and writer.progress.snapshots == 1:
+                interrupted = True
+                raise KeyboardInterrupt
+
+        with patch.object(sessions.SessionWriter, "__setattr__", new=interrupt_pending):
+            result = self.capture()
+        self.assertTrue(interrupted)
+        self.assert_completed(result, snapshots=1, fresh=1, errors=0, recorded_elapsed=0.0)
+        self.assertEqual((result.attempts, result.elapsed), (2, 0.25))
+
+    def test_second_interrupt_before_rollback_keeps_the_pending_guard_latched(self):
+        interrupts = 0
+
+        def interrupt_pending(writer, name, value):
+            nonlocal interrupts
+            object.__setattr__(writer, name, value)
+            if name == "_pending_write" and value is True and interrupts < 2 and writer.progress.snapshots == 1:
+                interrupts += 1
+                raise KeyboardInterrupt
+
+        with patch.object(sessions.SessionWriter, "__setattr__", new=interrupt_pending):
+            with self.assertRaisesRegex(OSError, "incomplete; cannot append"):
+                self.capture()
+        self.assertEqual(interrupts, 2)
+        self.assertNotIn(b'"type":"end"', self.path.read_bytes())
+        summary = sessions.inspect_session(self.path)
+        self.assertFalse(summary.complete)
+        self.assertEqual(summary.snapshots, 1)
+
     def test_completed_snapshot_before_caller_interrupt_is_counted_once(self):
         original = sessions.SessionWriter.snapshot
 

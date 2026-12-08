@@ -423,8 +423,8 @@ class SessionWriter:
             complete=kind == "end",
             end_reason=(document.get("limit") or document.get("reason", "")) if kind == "end" else "",
         )
-        self._pending_write = True
         try:
+            self._pending_write = True
             remaining = memoryview(encoded.encode("ascii"))
             while remaining:
                 written = self.file.write(remaining)
@@ -620,7 +620,7 @@ class SessionSummary:
     last_observed_elapsed: float | None = None
     last_state: str = "empty"
     last_error: str = ""
-    sensor_keys: set[str] = field(default_factory=set)
+    sensor_keys: set[str] | None = field(default_factory=set)
     statistics: list[dict[str, Any]] = field(default_factory=list)
 
     @property
@@ -628,12 +628,19 @@ class SessionSummary:
         return None if self.last_observed_elapsed is None else self.elapsed - self.last_observed_elapsed
 
 
-def inspect_session(path: Path, *, include_statistics: bool = False, query: str = "", keys: tuple[str, ...] = ()) -> SessionSummary:
-    """Validate the full stream without retaining every snapshot in memory."""
+def inspect_session(path: Path, *, include_statistics: bool = False, query: str = "", keys: tuple[str, ...] = (),
+                    collect_sensor_keys: bool = True) -> SessionSummary:
+    """Validate the full stream without retaining every snapshot in memory.
+
+    Cumulative sensor identities are collected by default, within the summary's
+    analysis budget. Consumers needing only final state or the last snapshot
+    can opt out; ``sensor_keys`` is then None, not an empty/zero inventory. The
+    independent statistics-series budget still applies when requested.
+    """
     from .session_stats import SessionStatistics
 
     with SessionReader(path) as reader:
-        summary = SessionSummary(reader.header)
+        summary = SessionSummary(reader.header, sensor_keys=set() if collect_sensor_keys else None)
         analysis = SessionStatistics(reader.header.stale_after) if include_statistics else None
         terms, selected = compile_query(query), set(keys)
         stale_latched = False
@@ -665,9 +672,10 @@ def inspect_session(path: Path, *, include_statistics: bool = False, query: str 
                     summary.last_state = event.state
                     summary.last_error = ""
                     stale_latched = False
-                    summary.sensor_keys.update(event.snapshot.readings)
-                    if len(summary.sensor_keys) > MAX_READING_COUNT:
-                        raise SessionError(f"session contains more than {MAX_READING_COUNT} distinct readings")
+                    if summary.sensor_keys is not None:
+                        summary.sensor_keys.update(event.snapshot.readings)
+                        if len(summary.sensor_keys) > MAX_READING_COUNT:
+                            raise SessionError(f"summary analysis exceeds its budget of {MAX_READING_COUNT} distinct readings")
                 else:
                     if event.state == "stale":
                         stale_latched = True
@@ -735,6 +743,13 @@ def _new_csv_file(destination: Path) -> Iterator[TextIO]:
             temporary.unlink(missing_ok=True)
 
 
+def _validate_session_stream(path: Path) -> None:
+    """Check every record without accumulating a global catalogue inventory."""
+    with SessionReader(path) as reader:
+        for _ in reader:
+            pass
+
+
 def export_csv(source: Path, destination: Path, *, query: str = "", keys: tuple[str, ...] = ()) -> int:
     """Convert observations and explicit outage rows to long-form UTF-8 CSV.
 
@@ -742,7 +757,9 @@ def export_csv(source: Path, destination: Path, *, query: str = "", keys: tuple[
     interrupted conversions leave no partial CSV at the requested destination.
     Header and rows use stable columns across different sensor catalogs.
     """
-    inspect_session(source)
+    # Validation needs the bounded wire-format reader, not a cumulative summary
+    # inventory: a valid long recording can contain many changing stable keys.
+    _validate_session_stream(source)
     rows_written = 0
     terms, selected = compile_query(query), set(keys)
     with SessionReader(source) as reader, _new_csv_file(destination) as output:

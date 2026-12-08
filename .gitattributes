@@ -5,3 +5,10 @@
 *.yml text eol=lf
 *.ps1 text eol=lf
 *.cmd text eol=crlf
+
+# Generated measurements and cell-grid illustrations; source and review notes
+# remain ordinary diffs. Keep the hand-maintained source identity map visible.
+docs/evidence/*.json linguist-generated=true
+docs/evidence/source-checkpoints.json linguist-generated=false
+docs/qualification/**/*.json linguist-generated=true
+docs/screenshots/*.svg linguist-generated=true

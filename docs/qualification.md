@@ -11,7 +11,7 @@ tests each published pull-request head independently.
 | Area | Evidence | What was exercised |
 | --- | --- | --- |
 | Windows/Linux delivery | [Hosted delivery qualification](delivery-qualification-2026-12-08.md) | Python 3.11/3.14, real Windows mappings and mutexes, cross-process publication, Unicode and paste, terminal restoration, exact portable application and wheel parity |
-| Private Windows runtime | [Standalone delivery and evidence](windows-standalone.md) | Actual pinned CPython execution with system Python off PATH, module-origin checks, headless sessions and native console restoration; independently verified downloads and a byte-identical Linux rebuild |
+| Private Windows runtime | [Standalone delivery and evidence](windows-standalone.md) | Actual pinned CPython execution with system Python off PATH, module origins, five private reader fixtures and a 60-second/1,000-reading native console load; independently verified downloads and byte-identical Linux rebuilds |
 | Recording file budget | [Real-clock portable capture](recording-budget-qualification.md) | Actual 1 MiB size stop after 776 fresh demo snapshots; complete JSONL prefix, preserved timing/selection, matching summary and 4,656 CSV rows |
 | Parser and concurrency | [Initial telemetry report](evidence/telemetry-initial-qualification-2026-12-08.json) | 50,000 parser mutations compared with the previous reliability candidate; 21,250 interleaved ingest, display, settings and interruption operations |
 | History capacity | [Retention analysis](telemetry-retention.md) and [budget measurements](evidence/telemetry-history-budgets-2026-12-08.json) | Fair per-reading allocation at several explicit total budgets; actual retained time spans and measured Python allocation tradeoffs |
@@ -24,6 +24,7 @@ tests each published pull-request head independently.
 | Compact interaction | [Cards, Recent and dedicated History witnesses](compact-views-qualification.md) | Initial 24-frame collection check and 48-frame follow-up from real 40×10 terminals, including synthetic live styling, demo, actual replay, history gaps and zoom, missing slots, full/hidden chrome and restored terminal state |
 | Keyboard workflows | [Dialog and navigation witness](dialog-workflow-qualification.md) | 58 real terminal frames at 40×10 and 100×30; exact long-key assignment and filter persistence, validation/correction, hidden chrome, command/card picker paging and complete Help traversal |
 | Pointer transactions | [Resize and background-save witness](pointer-workflow-qualification.md) | 19 real terminal frames; SGR mouse gestures, dialogs, focus events, physical resize, unrelated watch-event saves during a preview, cancellation and explicit release commits |
+| Collection paging | [Visible action targets](paging-workflow-qualification.md) | 458 real-terminal input/frame checkpoints; complete variable-height grid traversal in both directions, missing slots, hidden headers, selected Enter targets and physical grow/shrink |
 | Earlier-reader compatibility | [Recording compatibility report](evidence/recording-compatibility.json) | An earlier published version-1 reader accepted a new size-limited capture, its complete end marker and its statistical observations |
 
 The parser report found 25,355 accepted and 24,645 rejected mutations, with no
@@ -67,6 +68,8 @@ The complete machine-readable mapping is
 | Compact dedicated History | `7292ca7342bd` | [`53d04205509f8`](https://github.com/techrote/HWiNFOterm/commit/53d04205509f82db8d0e6e275226cea2ae2f6574) |
 | Exact queries, dialog feedback and paging | `69b90c563b9b` | [`9d28a3881c09`](https://github.com/techrote/HWiNFOterm/commit/9d28a3881c0944c13c8e68e2b3b6aa847b74667c) |
 | Pointer preview transactions | `15231c8d2212` | [`e840d4109886`](https://github.com/techrote/HWiNFOterm/commit/e840d410988639a91b0c2a99fbe73d4892a91c14) |
+| Later 90-minute terminal campaign input | `3653f46cff87` | [`3c9cc6f00d1f`](https://github.com/techrote/HWiNFOterm/commit/3c9cc6f00d1fe1352623b7aaee538d53a3cd0c51) |
+| Collection paging and action targets | `91e71d7f1793` | [`e4f4330febfa`](https://github.com/techrote/HWiNFOterm/commit/e4f4330febfa175e9d28a9c936d024b87b2f2ef2) |
 
 For example, to repeat the archived semantics campaign in an isolated checkout:
 
@@ -84,7 +87,7 @@ monitoring-workbench branch.
 
 ## Interrupted attempts
 
-Two longer terminal attempts did not complete and are retained as interrupted
+Three longer terminal attempts did not complete and are retained as interrupted
 evidence, without a passing result:
 
 - [The first attempt](evidence/pty-soak-interrupted-9603069.json) stopped after
@@ -95,10 +98,18 @@ evidence, without a passing result:
   execution session after the last 600-second report. The last application
   checkpoint had no reported failure, but the exit cause and terminal restoration
   were not captured.
+- [The later two-hour attempt](evidence/pty-soak-interrupted-cef44ed.json)
+  lost its managed execution session after the last 6,371-second report
+  (about 106 minutes), despite periodic heartbeat reads. That report recorded
+  3,121 input actions, 374 resizes, a 66.7 MiB sampled RSS maximum, three file
+  descriptors and no application failure. Reporting and worker progress then
+  stopped; final exit status, termination cause and terminal restoration are
+  unknown. These observations do not constitute a completed two-hour run.
 
-Neither attempt is counted as completed endurance qualification. A later run
-uses a separate temporary reporting volume and explicit execution-session
-heartbeat checks; its result is added only after a verified completion.
+None is counted as completed endurance qualification. A subsequent 90-minute
+campaign uses the archived `3653f46` source, a separate temporary reporting
+volume and explicit execution-session heartbeat checks. Its result is added
+only after verified completion.
 
 ## Acceptance boundary
 

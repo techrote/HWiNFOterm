@@ -39,7 +39,7 @@ class CSVExportTransactionTests(unittest.TestCase):
         self.assert_no_temporary_files()
 
     def test_source_changed_after_validation_leaves_no_partial_csv(self):
-        original = sessions.inspect_session
+        original = sessions._validate_session_stream
 
         def change_after_validation(path):
             result = original(path)
@@ -47,7 +47,7 @@ class CSVExportTransactionTests(unittest.TestCase):
                 stream.write("{broken\n")
             return result
 
-        with patch.object(sessions, "inspect_session", side_effect=change_after_validation):
+        with patch.object(sessions, "_validate_session_stream", side_effect=change_after_validation):
             with self.assertRaises(sessions.SessionError):
                 sessions.export_csv(self.source, self.destination)
         self.assertFalse(self.destination.exists())
