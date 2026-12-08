@@ -140,12 +140,15 @@ class TelemetryStore:
             if self.status.sample_count or self._source_error is not None or self._source_stale_message is not None:
                 raise ValueError("source mode must be selected before reading samples")
             self._source_mode = mode
-            self.status.state = {"live": "connecting", "demo": "demo", "replay": "replay"}[mode]
-            self.status.message = {
-                "live": "Waiting for HWiNFO Shared Memory Support",
-                "demo": "SIMULATED DATA · explicit demo mode",
-                "replay": "RECORDED DATA · waiting for replay samples",
-            }[mode]
+            self._waiting_status_locked()
+
+    def _waiting_status_locked(self) -> None:
+        self.status.state = {"live": "connecting", "demo": "demo", "replay": "replay"}[self.source_mode]
+        self.status.message = {
+            "live": "Waiting for HWiNFO Shared Memory Support",
+            "demo": "SIMULATED DATA · explicit demo mode",
+            "replay": "RECORDED DATA · waiting for replay samples",
+        }[self.source_mode]
 
     def _connected_status_locked(self) -> None:
         self.status.state = {"live": "connected", "demo": "demo", "replay": "replay"}[self.source_mode]
@@ -399,6 +402,14 @@ class TelemetryStore:
             self.status.message = self._source_error
             return
         if self.status.last_change is None:
+            # A replay can recover access before it contains any accepted
+            # fresh observation. Do not retain an already-cleared error
+            # banner, or silently discard a recorded stale-state latch.
+            if self._source_stale_message is not None:
+                self.status.state = "stale"
+                self.status.message = self._source_stale_message
+            elif self.status.state == "unavailable":
+                self._waiting_status_locked()
             return
         age = _elapsed(now, self.status.last_change, clock, self.status.last_change_monotonic)
         if age >= self.stale_after or self._stale_interruption:
