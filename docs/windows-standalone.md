@@ -129,8 +129,10 @@ Python removed from `PATH`, invalid `PYTHONHOME` and a poisoned `PYTHONPATH`.
 It checks interpreter identity and module origins; records, summarizes,
 replays and exports a selected demo session; runs the root launcher; and drives
 the packaged dashboard through a real Windows pseudoconsole, resize, palette,
-exit and terminal-mode restoration. Removing the private interpreter must make
-the launcher fail even when the host has a working Python installation.
+exit and terminal-mode restoration. It also exercises five private Windows
+mapping/mutex fixtures through the packaged reader and a bounded 60-second
+console workload with 1,000 synthetic readings. Removing the private interpreter
+must make the launcher fail even when the host has a working Python installation.
 
 The workflow uploads the standalone artifact only after this native gate
 passes. These synthetic source and native-console checks do not establish
@@ -172,3 +174,68 @@ These identities refer to this exact completed checkpoint. Later builds retain
 their own qualification report and must pass the workflow again. Actions
 artifacts have a 30-day retention period; the checked-in evidence and pinned
 reproduction inputs preserve the result after the hosted download expires.
+
+## Packaged reader and load checkpoint
+
+[Quality run 47990491317](https://github.com/techrote/HWiNFOterm/actions/runs/47990491317)
+completed all six jobs successfully for
+[`a0724cc545344d007c13f54f7571dc46fc2f6c39`](https://github.com/techrote/HWiNFOterm/commit/a0724cc545344d007c13f54f7571dc46fc2f6c39),
+Git tree `581326a45de891001797fc429a8a19621fa80916`. This later checkpoint
+extends the baseline above with actual execution of the bundled reader and a
+60-second workload in the bundled interpreter. The complete
+[hosted report](evidence/standalone-qualification-a0724cc.json) retains every
+resource sample, fixture identity and application/interpreter digest.
+
+The reader check ran all five required fixtures with no skipped case, using
+uniquely named private Windows mappings and mutexes. It covered a successful
+mapping read, missing mapping, invalid layout bounds, parser failure and
+recovery, and a contended mutex timeout without taking another thread's
+ownership. Both fixture files were copied into an isolated directory before
+launch; their executed bytes and digests match this published source. Application
+imports came from the private copy of the downloaded zipapp, using the bundled
+CPython executable. These checks do not open a real HWiNFO mapping.
+
+The load check used the same application and interpreter bytes in a real
+Windows pseudoconsole. It generated 1,000 synthetic readings, missing values,
+source outages and replaced sensor identities while sending input and resizing
+the terminal. The report records rendered frames in all nine main views, both
+palette and settings overlays, and input processed by the native Windows backend.
+
+| Measured result | Value |
+| --- | ---: |
+| Controller workload duration | 60.023 seconds |
+| Input actions / terminal resizes | 75 / 9 |
+| Fresh source snapshots / interruptions | 228 / 5 |
+| Retained history samples at exit | 215,388 of the 250,000-sample budget |
+| Retained removed records at exit | 160 of the 1,024-record budget |
+| Process peak private commit | 52,076,544 bytes |
+| Process peak working set | 59,863,040 bytes |
+| Maximum sampled handle count | 117 |
+| Terminal modes restored / worker stopped | Both verified |
+
+Private commit and working-set peaks are Windows process counters. The handle
+figure is the maximum among periodic samples, not a lifetime peak. The workload
+was below its 512 MiB private-commit and 256 sampled-handle limits; the complete
+sample series is available for inspection. This is a bounded functional and
+load check, not a long-duration leak test or a measurement of hardware polling.
+
+The [independent download witness](evidence/standalone-download-a0724cc.json)
+verifies both GitHub wrapper digests, all six unchanged application payload
+files, all 37 upstream runtime files and the native report's application and
+interpreter identities. It also checks the native fixture/harness hashes against
+the exact published source. A Linux rebuild using that source's build recipes
+produced byte-identical Windows ZIP bytes. Headless portable commands passed
+again on Linux, and all 16 application modules matched the downloaded wheel.
+The witness distinguishes the original CRLF hosted report from its LF-normalized
+checked-in copy.
+
+| Qualified application ZIP | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Windows x64 standalone | 24,988,538 | `384e79ec1b469acda598d63ca9e05bd63de6c4e0f8a19be10f158119d0aa4b7b` |
+| Small Python-required portable | 522,534 | `faa286aa86ebb3adc73d95bcde29af8f0568daf0cd206e4f9fcfff4e536a4727` |
+
+The standalone GitHub wrapper is 12,723,446 bytes with SHA-256
+`9269ec80c215f0e35d79158a0e67158118b97f51182e0c92a26550538ff3aad5`.
+The executable's digest remains the pinned upstream value. Native execution
+occurred in the hosted Windows job; independent Linux inspection and rebuilding
+do not claim to execute the Windows interpreter.

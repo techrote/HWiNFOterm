@@ -39,7 +39,7 @@ def _snapshot(args: argparse.Namespace) -> int:
     summary = None
     try:
         if args.replay is not None:
-            summary = inspect_session(args.replay)
+            summary = inspect_session(args.replay, collect_sensor_keys=False)
             snap = summary.last_snapshot
             if snap is None:
                 raise SessionError("recording contains no accepted fresh snapshots")
@@ -162,7 +162,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--samples", type=_positive_int, metavar="COUNT", help="stop --record after this many poll attempts, including source errors")
     parser.add_argument("--max-size-mib", type=_positive_int, metavar="MIB", help="stop --record cleanly before this file-size budget (1-1048576 MiB; default unlimited)")
     parser.add_argument("--speed", type=_positive_float, default=None, metavar="FACTOR", help="replay speed, 0.1–100 (default 1)")
-    parser.add_argument("--filter", type=_sensor_query, default="", metavar="QUERY", help="sensor query: words, quoted phrases, kind:/unit:/sensor:/label:/key: and -exclusions (up to 4096 characters)")
+    parser.add_argument("--filter", type=_sensor_query, default=None, metavar="QUERY", help="sensor query: words, quoted phrases, kind:/unit:/sensor:/label:/key: and -exclusions (up to 4096 characters); an empty query clears the saved dashboard filter")
     parser.add_argument("--sensor", type=_sensor_key, action="append", default=[], metavar="KEY", help="select an exact stable key for snapshots, recording, summaries or CSV; repeatable")
     parser.add_argument("--json", action="store_true", help="emit a snapshot, diagnostic report or session summary as JSON")
     return parser
@@ -296,6 +296,10 @@ def _doctor(args: argparse.Namespace) -> int:
 def _main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    # An explicit empty query clears a saved TUI filter. Headless modes always
+    # start with all readings when no command-line selection was supplied.
+    filter_supplied = args.filter is not None
+    args.filter = args.filter or ""
     if args.json and not (args.once or args.scan or args.doctor or args.summary):
         parser.error("--json requires --once, --scan, --doctor or --summary")
     if (args.summary or args.export_csv is not None) and args.replay is None:
@@ -334,7 +338,9 @@ def _main(argv: list[str] | None = None) -> int:
 
     if args.replay is not None:
         try:
-            summary = inspect_session(args.replay)
+            # Playback retains a bounded current/retired catalogue. Preflight
+            # validates the entire file without accumulating every past key.
+            summary = inspect_session(args.replay, collect_sensor_keys=False)
             if not summary.snapshots:
                 raise SessionError("recording contains no successful snapshots to display")
         except (OSError, SessionError) as exc:
@@ -343,7 +349,7 @@ def _main(argv: list[str] | None = None) -> int:
     state_dir = _state_directory(args)
     config, config_error = load_config(state_dir)
     config = startup_config(config, **_startup_options(args))
-    if args.filter:
+    if filter_supplied:
         config["filter_text"] = args.filter
     replay_options = {"replay_path": args.replay, "replay_speed": args.speed or 1.0} if args.replay is not None else {}
     app = TUIApp(

@@ -1,0 +1,91 @@
+{
+  "all_37_runtime_files_identical_to_upstream": true,
+  "application_files_identical_to_separate_portable": true,
+  "application_pyz_sha256": "f336899700cc6bb1c57afcafc09e023f7e04b3a77b03dbe2b25ee831fa81f792",
+  "hosted_qualification": {
+    "artifact_file_sha256": "fa60f32df2ea6d1da7470131d3d7b8bb0dd687fefea4e3a6e5d93b6fd50771ff",
+    "fixture_and_harness_digests_match_published_source": true,
+    "native_reader_console_and_load_match_downloaded_application_and_interpreter": true,
+    "storage_normalization": "UTF-8 with LF line endings; original Windows artifact report uses CRLF",
+    "stored_file": "standalone-qualification-a0724cc.json",
+    "stored_file_sha256": "e36ec595d234635a4e43661973ce89289959a3336b3447357e2c7854c27bb876"
+  },
+  "linux_rebuild_identical_to_hosted_windows_bundle": true,
+  "local_application_qualification": {
+    "archive": "HWiNFOterm-0.2.0-a0724cc54534-portable.zip",
+    "archive_sha256": "faa286aa86ebb3adc73d95bcde29af8f0568daf0cd206e4f9fcfff4e536a4727",
+    "live_hwinfo_qualified": false,
+    "native_console": null,
+    "platform": "linux",
+    "python": "3.12.16",
+    "result": "pass",
+    "source": {
+      "commit": "a0724cc545344d007c13f54f7571dc46fc2f6c39",
+      "dirty": false,
+      "tree": "581326a45de891001797fc429a8a19621fa80916"
+    },
+    "verified_launchers": [
+      "hwinfo-term.pyz",
+      "hwinfo-term.py"
+    ],
+    "verified_operations": [
+      "read_only_diagnostics",
+      "demo_capture",
+      "capture_selection_and_budget",
+      "session_summary",
+      "historical_snapshot",
+      "csv_export"
+    ],
+    "verified_wheel": {
+      "filename": "hwinfo_term-0.2.0-py3-none-any.whl",
+      "matched_application_modules": 16,
+      "sha256": "b19895a026b14706083467f0f76b3b2418cc854fa89e5e43b6835ddddb44b819",
+      "version": "0.2.0"
+    },
+    "version": "0.2.0"
+  },
+  "matched_application_payload_files": 6,
+  "platform": "linux",
+  "portable_artifact": {
+    "archive_bytes": 522534,
+    "archive_sha256": "faa286aa86ebb3adc73d95bcde29af8f0568daf0cd206e4f9fcfff4e536a4727",
+    "id": 16137271252,
+    "wrapper_bytes": 247396,
+    "wrapper_sha256": "25f2486f5c3b831a859f0306c6555c90942cab27cbd3678b3031fce968a04a87"
+  },
+  "private_windows_runtime_executed_locally": false,
+  "python": "3.12.16",
+  "result": "pass",
+  "runtime_archive_sha256": "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159",
+  "scope": "download verification, structural checks, Linux application execution and deterministic cross-platform rebuild; Windows execution is recorded separately by the hosted report",
+  "source": {
+    "commit": "a0724cc545344d007c13f54f7571dc46fc2f6c39",
+    "dirty": false,
+    "tree": "581326a45de891001797fc429a8a19621fa80916"
+  },
+  "standalone_artifact": {
+    "archive_bytes": 24988538,
+    "archive_sha256": "384e79ec1b469acda598d63ca9e05bd63de6c4e0f8a19be10f158119d0aa4b7b",
+    "id": 16137500920,
+    "wrapper_bytes": 12723446,
+    "wrapper_sha256": "9269ec80c215f0e35d79158a0e67158118b97f51182e0c92a26550538ff3aad5"
+  },
+  "standalone_job": 147222187176,
+  "verification_source": {
+    "native_test_harness_sha256": "399d9407827afae2f501bb15a3a3a861c2cfef62e41ea26a5199ae3fb02e046d",
+    "public_commit": "a0724cc545344d007c13f54f7571dc46fc2f6c39",
+    "script_normalization": "UTF-8 with LF line endings",
+    "script_sha256": {
+      "build_portable.py": "3510b32461aced2630239c9f919f638afb56947a3f7a5e614db76ad157a1167d",
+      "build_standalone.py": "6612c1a7c9de1b062f43d9b9afd341c415bf1a52715b6d925d8ed2239e710aaa",
+      "qualify_windows_console.py": "55db7e2a26ce85492c955d625cb9c97d604ad7a61dc3a53743d4cb4742fcb365",
+      "qualify_windows_reader.py": "4a25fe478664658c7d9a33dccd4f554aafb2ef203e0f8f1309e63489fa1dd7bc",
+      "soak_windows_console.py": "3a481eca73dcafe63db6a2c56ba7d4943c3a080d0a1b2a7b867a76393f8c7cf4",
+      "verify_portable.py": "301b21475236a97c3335c04c22e7c8963d22164944181be9cbd3a81c05e8f912",
+      "verify_standalone.py": "a37bcb2f2c2389edacd00b129272707a9a5a3156f90ad210bda5f793c27754f5",
+      "windows_runtime.json": "aff8788a67f6db4f60a2deacd4bb5a64902615d65d437d54de666605e17f632c"
+    },
+    "tree": "581326a45de891001797fc429a8a19621fa80916"
+  },
+  "workflow_run": 47990491317
+}

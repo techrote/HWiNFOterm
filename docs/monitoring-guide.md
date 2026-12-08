@@ -70,6 +70,14 @@ For scripting, list stable keys with `--scan` and select exact keys with repeate
 
 The command-line `--filter` uses the same words, quoted phrases, field prefixes and exclusions as the dashboard. A phrase must occur within a single field; it cannot accidentally join the end of a device name to the beginning of a reading label. When combined with `--sensor`, both constraints apply. Use stable keys for a reproducible selection when device names are similar.
 
+For an interactive start, omitting `--filter` keeps the saved text query. Use
+`--filter=` to clear that query explicitly, or supply a new query to replace it.
+This changes the text query only; `Ctrl+L` in Sensors also clears its separate
+type, availability and pinned-only selectors. Headless scans, recordings and
+exports use all readings unless their command line supplies a selection.
+Plain scans retain complete stable keys, including long keys that share a prefix;
+`--scan --json` preserves the exact text through redirected output encodings.
+
 ## Arrange the dashboard and Cards
 
 The dashboard (`1`) keeps four independently managed tiles: live metrics, the catalog, history and watches. `Tab` changes focus; `M` maximizes the focused tile; `H` hides it; `R` restores hidden tiles. Drag dividers or use `[` / `]` and `-` / `=` to change their proportions. A small terminal switches to one focused tile instead of requiring a large window.

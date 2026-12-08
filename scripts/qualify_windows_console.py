@@ -17,6 +17,8 @@ import tempfile
 import textwrap
 from pathlib import Path
 
+from verify_portable import _read_archive_bytes
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,17 +31,22 @@ def qualify(application: Path, *, python_executable: Path | None = None,
     executable = python_executable.resolve() if python_executable is not None else Path(sys.executable).resolve()
     if not application.is_file():
         raise ValueError("The extracted portable zipapp does not exist")
+    contents = _read_archive_bytes(application)
+    application_hash = hashlib.sha256(contents).hexdigest()
+    interpreter_hash = hashlib.sha256(executable.read_bytes()).hexdigest()
     spec = importlib.util.spec_from_file_location("qualification_conpty", ROOT / "tests" / "windows_conpty.py")
     harness = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(harness)
     with tempfile.TemporaryDirectory(prefix="HWiNFOterm packaged console ") as temporary:
         root = Path(temporary)
+        frozen = root / "exact application 温度.pyz"
+        frozen.write_bytes(contents)
         result_path = root / "console-result.json"
         child = root / "console-child.py"
         script = harness.CONSOLE_STDIO_BOOTSTRAP + textwrap.dedent(f'''\
             import json
             from pathlib import Path
-            sys.path.insert(0, {str(application)!r})
+            sys.path.insert(0, {str(frozen)!r})
             import hwinfo_term
             from hwinfo_term.cli import main
             kernel.GetStdHandle.argtypes = [w.DWORD]
@@ -76,6 +83,13 @@ def qualify(application: Path, *, python_executable: Path | None = None,
             if console.wait() != 0:
                 raise ValueError("Packaged console did not exit successfully")
             report = json.loads(result_path.read_text(encoding="utf-8"))
+            if hashlib.sha256(frozen.read_bytes()).hexdigest() != application_hash:
+                raise ValueError("Frozen application changed during native console qualification")
+            canonical = lambda path: os.path.normcase(os.path.realpath(path))
+            prefix = canonical(frozen) + os.sep
+            origins = report["origins"]
+            if not origins or any(not canonical(path).startswith(prefix) for path in origins.values()):
+                raise ValueError("Packaged console imported application code outside the qualified zipapp")
         except AssertionError as exc:
             raise ValueError(str(exc)) from exc
         finally:
@@ -84,18 +98,16 @@ def qualify(application: Path, *, python_executable: Path | None = None,
         raise ValueError("Packaged console resize or restoration contract failed")
     if not os.path.samefile(report["executable"], executable):
         raise ValueError("Packaged console used a different interpreter")
-    prefix = os.path.normcase(str(application)) + os.sep
-    origins = report["origins"]
-    if not origins or any(not os.path.normcase(path).startswith(prefix) for path in origins.values()):
-        raise ValueError("Packaged console imported application code outside the qualified zipapp")
+    if hashlib.sha256(executable.read_bytes()).hexdigest() != interpreter_hash:
+        raise ValueError("Native interpreter changed during console qualification")
     if "hwinfo_term.windows_input" not in origins:
         raise ValueError("Packaged console did not exercise the Windows input backend")
     return {
         "result": "pass",
-        "application_sha256": hashlib.sha256(application.read_bytes()).hexdigest(),
+        "application_sha256": application_hash,
         "version": report["version"],
         "python": report["python"],
-        "interpreter_sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
+        "interpreter_sha256": interpreter_hash,
         "loaded_application_modules": sorted(origins),
         "terminal_restored": True,
         "resized_to": report["size"],

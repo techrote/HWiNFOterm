@@ -245,15 +245,27 @@ source failure or stale deadline; missing/excluded intervals remain uncovered.
 Global source counts and final state remain global. JSON's `analysis_selection`,
 `selected_readings` and `selected_series` describe the analyzed subset.
 
+Full summaries retain at most 100,000 cumulative reading identities; statistics
+also have an independent 100,000-series budget. Those are analysis memory bounds,
+not a per-file schema limit: a valid stream can replace a small catalogue many
+times. `inspect_session(collect_sensor_keys=False)` validates the entire stream
+and preserves final values, times and event counts without collecting identities;
+its `sensor_keys` is explicitly `None`. Callers needing exact distinct counts,
+including full summaries and diagnostics, must retain the default collection.
+They report an analysis-budget error when the cumulative inventory exceeds it.
+
 CSV exports recorded observations, including nonfresh rows, and explicit outage
 rows. It is not an already-deduplicated sample series. Export validates, writes a
 same-directory temporary file, fully validates that second read, then publishes
 exclusively without overwriting another destination. A failed conversion must
-not leave an apparently completed CSV at the requested path.
+not leave an apparently completed CSV at the requested path. Its validation pass
+uses `SessionReader` directly, so cumulative key churn does not prevent a selected
+streaming export; each individual catalogue remains bounded.
 
 See [statistics regressions](../tests/test_session_statistics.py),
 [differential statistics tests](../tests/test_session_statistics_differential.py),
-[query tests](../tests/test_queries.py) and
+[query tests](../tests/test_queries.py),
+[analysis-budget boundaries](../tests/test_session_identity_budget.py) and
 [CSV transaction tests](../tests/test_csv_export_transaction.py).
 
 ## UI settings and persistence

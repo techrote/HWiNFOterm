@@ -79,6 +79,12 @@
       "remote": "e840d410988639a91b0c2a99fbe73d4892a91c14",
       "tree": "2fb5c40a7537726fba1f491c56387ad47ae8a694",
       "purpose": "Real terminal pointer transactions and background-save qualification"
+    },
+    {
+      "local": "3653f46cff87f62e19e60335530dda9f000f0413",
+      "remote": "3c9cc6f00d1fe1352623b7aaee538d53a3cd0c51",
+      "tree": "581326a45de891001797fc429a8a19621fa80916",
+      "purpose": "Frozen source for the 90-minute POSIX terminal campaign"
     }
   ]
 }
