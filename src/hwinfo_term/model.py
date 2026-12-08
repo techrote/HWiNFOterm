@@ -90,8 +90,11 @@ class TelemetryStore:
         self._last_readings: dict[str, Reading] | None = None
         self._source_error: str | None = None
         self._history_clocks: dict[str, deque[float]] = {}
+        self._history_runs: dict[str, deque[int]] = {}
         self._continuous_samples: dict[str, int] = {}
         self._history_limit = MAX_HISTORY_PER_SENSOR
+        self._next_expiry_clock = math.inf
+        self._next_expiry_wall = math.inf
         self._active_keys: set[str] = set()
         self._retired_at: dict[str, tuple[float, float]] = {}
         self._stale_interruption = False
@@ -203,9 +206,14 @@ class TelemetryStore:
 
     @staticmethod
     def _safe_reading(reading: Reading) -> Reading:
-        values = (reading.value, reading.minimum, reading.maximum, reading.average)
-        if all(value is None or math.isfinite(value) for value in values):
+        if (
+            (reading.value is None or math.isfinite(reading.value))
+            and (reading.minimum is None or math.isfinite(reading.minimum))
+            and (reading.maximum is None or math.isfinite(reading.maximum))
+            and (reading.average is None or math.isfinite(reading.average))
+        ):
             return reading
+        values = (reading.value, reading.minimum, reading.maximum, reading.average)
         return replace(reading, **{
             name: value if value is None or math.isfinite(value) else None
             for name, value in zip(("value", "minimum", "maximum", "average"), values)
@@ -234,7 +242,10 @@ class TelemetryStore:
                 for key, record in self.records.items():
                     record.history.clear()
                     self._history_clocks[key].clear()
+                    self._history_runs[key].clear()
                     self._continuous_samples[key] = 0
+                self._next_expiry_clock = -math.inf
+                self._next_expiry_wall = -math.inf
             self._last_ingest_wall = now
             changed = self.status.poll_time != snapshot.poll_time or snapshot.readings != self._last_readings
             self.status.last_read = now
@@ -249,46 +260,30 @@ class TelemetryStore:
                 # make its dict immutable to the caller.
                 self._last_readings = dict(snapshot.readings)
                 self._stale_interruption = False
-                active_keys = snapshot.readings.keys()
-                for key in self._active_keys - active_keys:
-                    record = self.records[key]
-                    record.value = None
-                    record.reading = replace(record.reading, value=None, minimum=None, maximum=None, average=None)
-                    self._retired_at[key] = (now, clock)
-                    self._continuous_samples[key] = 0
-                self._active_keys = set(active_keys)
-                for key, raw_reading in snapshot.readings.items():
-                    reading = self._safe_reading(raw_reading)
-                    self._retired_at.pop(key, None)
-                    record = self.records.get(key)
-                    if record is None:
-                        record = SensorRecord(
-                            reading=reading, value=reading.value, observed_at=now,
-                            observed_monotonic=clock,
-                            history=deque(maxlen=self._history_limit),
-                        )
-                        self.records[key] = record
-                        self._history_clocks[key] = deque(maxlen=self._history_limit)
-                        self._continuous_samples[key] = 0
-                    else:
-                        if record.reading.unit != reading.unit or record.reading.kind != reading.kind:
-                            record.history.clear()
-                            self._history_clocks[key].clear()
-                            self._continuous_samples[key] = 0
-                        record.reading = reading
-                        record.value = reading.value
-                        record.observed_at = now
-                        record.observed_monotonic = clock
-                # Rebalance before appending so a suddenly large catalogue
-                # cannot momentarily retain N × 1,800 history tuples.
                 self._maintain_locked(now, clock)
-                self._rebalance_history_locked()
-                for key in snapshot.readings:
+                self._prepare_catalogue_locked(snapshot.readings, now, clock)
+                for key, raw_reading in snapshot.readings.items():
                     record = self.records[key]
+                    reading = raw_reading if raw_reading is record.reading else self._safe_reading(raw_reading)
+                    if record.reading.unit != reading.unit or record.reading.kind != reading.kind:
+                        record.history.clear()
+                        self._history_clocks[key].clear()
+                        self._history_runs[key].clear()
+                        self._continuous_samples[key] = 0
+                    record.reading = reading
+                    record.value = reading.value
+                    record.observed_at = now
+                    record.observed_monotonic = clock
                     if record.value is not None:
+                        if not record.history:
+                            self._schedule_expiry_locked(now, clock)
+                        count = self._continuous_samples[key]
+                        runs = self._history_runs[key]
+                        run = runs[-1] if count else self.status.sample_count
                         record.history.append((now, record.value))
                         self._history_clocks[key].append(clock)
-                        self._continuous_samples[key] = min(len(record.history), self._continuous_samples[key] + 1)
+                        runs.append(run)
+                        self._continuous_samples[key] = min(len(record.history), count + 1)
                     else:
                         self._continuous_samples[key] = 0
                 self._connected_status_locked()
@@ -298,6 +293,42 @@ class TelemetryStore:
                 self._maintain_locked(now, clock)
             self._refresh_stale_locked(now, clock)
         return changed
+
+    def _prepare_catalogue_locked(self, readings: dict[str, Reading], now: float, clock: float) -> None:
+        keys = readings.keys()
+        if self._active_keys == keys:
+            return
+        for key in self._active_keys - keys:
+            record = self.records[key]
+            record.value = None
+            record.reading = replace(record.reading, value=None, minimum=None, maximum=None, average=None)
+            self._retired_at[key] = (now, clock)
+            self._continuous_samples[key] = 0
+            self._schedule_expiry_locked(now, clock)
+        for key in keys - self._active_keys:
+            self._retired_at.pop(key, None)
+            if key in self.records:
+                continue
+            reading = self._safe_reading(readings[key])
+            self.records[key] = SensorRecord(
+                reading=reading, value=None, observed_at=now,
+                observed_monotonic=clock, history=deque(maxlen=self._history_limit),
+            )
+            self._history_clocks[key] = deque(maxlen=self._history_limit)
+            self._history_runs[key] = deque(maxlen=self._history_limit)
+            self._continuous_samples[key] = 0
+        self._active_keys = set(keys)
+        overflow = len(self._retired_at) - self.max_retired_records
+        if overflow > 0:
+            for key in list(self._retired_at)[:overflow]:
+                self._drop_retired_locked(key)
+        # Resize before adding values so a large arriving catalogue never
+        # momentarily retains N × 1,800 samples.
+        self._rebalance_history_locked()
+
+    def _schedule_expiry_locked(self, now: float, clock: float) -> None:
+        self._next_expiry_clock = min(self._next_expiry_clock, clock + self.history_seconds)
+        self._next_expiry_wall = min(self._next_expiry_wall, now + self.history_seconds)
 
     def source_error(self, message: str, now: float | None = None) -> None:
         at = now if now is not None else self._wall_clock()
@@ -367,7 +398,10 @@ class TelemetryStore:
             # updates arrive, without interpreting injected historical epochs
             # as wall-clock time at the caller's current instant.
             self._maintain_locked(None, clock)
-            rows = {key: replace(record, history=deque()) for key, record in self.records.items()}
+            rows = {
+                key: SensorRecord(record.reading, record.value, record.observed_at, deque(), record.observed_monotonic)
+                for key, record in self.records.items()
+            }
             return rows, replace(self.status)
 
     def history_for(self, key: str) -> list[tuple[float, float]]:
@@ -391,6 +425,19 @@ class TelemetryStore:
             count = self._continuous_samples.get(key, 0)
             return samples[-count:] if count else []
 
+    def history_segments_for(self, key: str) -> list[list[tuple[float, float]]]:
+        """Return retained chart runs without stitching explicit outages."""
+        with self.lock:
+            samples = self.history_for(key)
+            segments: list[list[tuple[float, float]]] = []
+            previous_run = None
+            for sample, run in zip(samples, self._history_runs.get(key, ())):
+                if run != previous_run:
+                    segments.append([])
+                    previous_run = run
+                segments[-1].append(sample)
+            return segments
+
     def _prune_history_locked(self, key: str, record: SensorRecord, now: float | None, clock: float) -> None:
         if self._replay_completed_clock is not None:
             clock = min(clock, self._replay_completed_clock)
@@ -404,12 +451,19 @@ class TelemetryStore:
         ):
             record.history.popleft()
             clocks.popleft()
+            self._history_runs[key].popleft()
         self._continuous_samples[key] = min(self._continuous_samples.get(key, 0), len(record.history))
 
     def _maintain_locked(self, now: float | None, clock: float) -> None:
+        effective_clock = min(clock, self._replay_completed_clock) if self._replay_completed_clock is not None else clock
+        if (
+            effective_clock < self._next_expiry_clock
+            and (now is None or self._replay_completed_clock is not None or now < self._next_expiry_wall)
+            and len(self._retired_at) <= self.max_retired_records
+        ):
+            return
         for key, record in self.records.items():
             self._prune_history_locked(key, record, now, clock)
-        effective_clock = min(clock, self._replay_completed_clock) if self._replay_completed_clock is not None else clock
         expired = [
             key for key, (at, retired_clock) in self._retired_at.items()
             if not self.records[key].history and (
@@ -427,11 +481,19 @@ class TelemetryStore:
                 self._drop_retired_locked(key)
         if expired or overflow > 0:
             self._rebalance_history_locked()
+        self._next_expiry_clock = math.inf
+        self._next_expiry_wall = math.inf
+        for key, record in self.records.items():
+            if record.history:
+                self._schedule_expiry_locked(record.history[0][0], self._history_clocks[key][0])
+        for at, retired_clock in self._retired_at.values():
+            self._schedule_expiry_locked(at, retired_clock)
 
     def _drop_retired_locked(self, key: str) -> None:
         self._retired_at.pop(key, None)
         self.records.pop(key, None)
         self._history_clocks.pop(key, None)
+        self._history_runs.pop(key, None)
         self._continuous_samples.pop(key, None)
 
     def _rebalance_history_locked(self) -> None:
@@ -442,6 +504,7 @@ class TelemetryStore:
         for key, record in self.records.items():
             record.history = deque(record.history, maxlen=limit)
             self._history_clocks[key] = deque(self._history_clocks[key], maxlen=limit)
+            self._history_runs[key] = deque(self._history_runs[key], maxlen=limit)
             self._continuous_samples[key] = min(self._continuous_samples.get(key, 0), len(record.history))
 
     def set_limits(self, history_seconds: int, stale_after: float) -> None:
@@ -450,6 +513,8 @@ class TelemetryStore:
         with self.lock:
             self.history_seconds = seconds
             self.stale_after = stale
+            self._next_expiry_clock = -math.inf
+            self._next_expiry_wall = -math.inf
             self._maintain_locked(None, self._clock())
 
 

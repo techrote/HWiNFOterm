@@ -20,6 +20,7 @@ from typing import Any, Callable, Iterator, TextIO
 from . import __version__
 from .hwinfo import MAX_READING_COUNT, Reading, SharedMemoryError, Snapshot
 from .model import TelemetryStore
+from .queries import compile_query, matches_reading
 from .terminal import _safe_text
 
 
@@ -61,15 +62,14 @@ def snapshot_document(snapshot: Snapshot, provider: str, observed_at: float) -> 
 
 
 def select_snapshot(snapshot: Snapshot, query: str = "", keys: tuple[str, ...] = ()) -> Snapshot:
-    """Return the intersection of exact stable keys and all plain-text terms."""
+    """Intersect stable keys with the same sensor query used by the dashboard."""
     selected = set(keys)
-    terms = query.casefold().split()
+    terms = compile_query(query)
     readings = {}
     for key, reading in snapshot.readings.items():
         if selected and key not in selected:
             continue
-        haystack = " ".join((key, reading.sensor, reading.label, reading.kind, reading.unit)).casefold()
-        if all(term in haystack for term in terms):
+        if matches_reading(reading, terms):
             readings[key] = reading
     return Snapshot(snapshot.poll_time, readings)
 

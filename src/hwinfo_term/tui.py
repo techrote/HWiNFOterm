@@ -5,9 +5,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import math
-import shlex
 import shutil
-import statistics
 import sys
 import time
 import uuid
@@ -15,9 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .analytics import chart_fraction, finite_mean, time_weighted_average
 from .config import HISTORY_CHART_STYLES, MAX_HISTORY_CHART_ROWS, SENSOR_QUALITIES, SENSOR_SORTS, TILES, save_config
 from .hwinfo import Reading
 from .model import DemoThread, ReaderThread, SensorRecord, SourceStatus, TelemetryStore
+from .queries import compile_query, matches_reading
 from .sessions import ReplayThread
 from .terminal import Canvas, Event, TerminalSession, cell_width
 from .theme import Theme, detect_colour_mode, make_theme, shift_anchor_hue, theme_document, theme_names
@@ -2341,8 +2341,8 @@ class TUIApp:
     def _ordered_records(self, records: dict[str, SensorRecord]) -> list[SensorRecord]:
         pinned = set(self.config.get("pinned", []))
         priority = {name: index for index, name in enumerate(("CPU", "GPU", "Memory", "Storage", "Cooling", "Network", "Other"))}
-        terms = self._sensor_query_terms(self.filter_text)
-        rows = [row for row in records.values() if self._matches_sensor_query(row, self.filter_text, terms)]
+        terms = compile_query(self.filter_text)
+        rows = [row for row in records.values() if matches_reading(row.reading, terms)]
         kind = self.config.get("sensor_kind", "all")
         if kind != "all":
             rows = [row for row in rows if row.reading.kind == kind]
@@ -2367,38 +2367,6 @@ class TUIApp:
             return (reading.key not in pinned, priority[self._category(row)], *tail)
 
         return sorted(rows, key=order)
-
-    @staticmethod
-    def _sensor_query_terms(query: str) -> list[str]:
-        try:
-            return shlex.split(query.casefold())
-        except ValueError:
-            # Incomplete quotes are ordinary text while a user edits a query.
-            return query.casefold().split()
-
-    @staticmethod
-    def _matches_sensor_query(record: SensorRecord, query: str, terms: list[str] | None = None) -> bool:
-        """AND words/quoted phrases, optional field prefixes, and exclusions."""
-        if terms is None:
-            terms = TUIApp._sensor_query_terms(query)
-        if not terms:
-            return True
-        reading = record.reading
-        fields = {
-            "sensor": reading.sensor.casefold(), "label": reading.label.casefold(),
-            "unit": reading.unit.casefold(), "kind": reading.kind.casefold(),
-            "key": reading.key.casefold(),
-        }
-        for term in terms:
-            excluded = term.startswith("-") and len(term) > 1
-            term = term[1:] if excluded else term
-            prefix, separator, needle = term.partition(":")
-            haystacks = (fields[prefix],) if separator and prefix in fields else fields.values()
-            needle = needle if separator and prefix in fields else term
-            matches = any(needle in haystack for haystack in haystacks)
-            if matches == excluded:
-                return False
-        return True
 
     def _catalog_changed(self) -> None:
         records, _ = self.store.snapshot()
@@ -2448,7 +2416,9 @@ class TUIApp:
     def _format_value(self, value: float | None, unit: str = "") -> str:
         if value is None or not math.isfinite(value):
             return "—"
-        if abs(value) >= 10_000 and unit not in {"RPM", "MHz", "kHz"}:
+        if abs(value) >= 1_000_000_000 or 0 < abs(value) < 0.01:
+            body = f"{value:.3g}"
+        elif abs(value) >= 10_000 and unit not in {"RPM", "MHz", "kHz"}:
             body = f"{value / 1000:.1f}k"
         elif abs(value) >= 1000:
             body = f"{value:,.0f}"
@@ -2644,7 +2614,7 @@ class TUIApp:
         low, high = self._history_axis_range(columns, unit)
         blocks = "._:-=+*#" if self.ascii_only else "▁▂▃▄▅▆▇█"
         for index, _, _, value in columns:
-            fraction = 0.5 if high == low else (value - low) / (high - low)
+            fraction = chart_fraction(value, low, high)
             level = min(len(blocks) - 1, max(0, round(fraction * (len(blocks) - 1))))
             glyph = blocks[level] if style == "block" else ("|" if self.ascii_only else "│") if style == "stem" else ("*" if self.ascii_only else "●")
             canvas.put(x + index, y, glyph, self._history_colour(value, low, high), background)
@@ -2657,7 +2627,9 @@ class TUIApp:
         return low, high
 
     def _history_colour(self, value: float, low: float, high: float) -> str:
-        fraction = 0.5 if high == low else min(1.0, max(0.0, (value - low) / (high - low)))
+        fraction = chart_fraction(value, low, high)
+        if not self.theme.lut:
+            return "accent.primary"
         index = round(fraction * (len(self.theme.lut) - 1))
         return self.theme.lut[min(len(self.theme.lut) - 1, max(0, index))]
 
@@ -2728,14 +2700,8 @@ class TUIApp:
         self.config["cards_column_widths"] = [float(max(0, width - 24)) for width in widths]
 
     def _rolling_average(self, samples: list[tuple[float, float]], seconds: float) -> float | None:
-        if not samples:
-            return None
-        latest = samples[-1][0]
-        cutoff = latest - seconds
-        if samples[0][0] > cutoff:
-            return None
-        values = [value for timestamp, value in samples if timestamp >= cutoff]
-        return statistics.fmean(values) if values else None
+        now = self.store.observation_time()
+        return time_weighted_average(samples, now - seconds, now, self.store.stale_after)
 
     def _history_stats_values(self, record: SensorRecord, samples: list[tuple[float, float]], chart_width: int) -> list[tuple[str, str]]:
         columns = self._history_columns(samples, max(1, chart_width))
@@ -2750,8 +2716,9 @@ class TUIApp:
             ("Rec max", self._format_value(recorded_max, record.reading.unit)),
         ]
         if self.config.get("history_show_averages"):
+            continuous = self.store.continuous_history_for(record.reading.key)
             for label, seconds in (("Avg 1m", 60.0), ("Avg 5m", 300.0)):
-                average = self._rolling_average(samples, seconds)
+                average = self._rolling_average(continuous, seconds)
                 result.append((label, self._format_value(average, record.reading.unit) if average is not None else "—"))
         return result
 
@@ -2836,14 +2803,14 @@ class TUIApp:
         bottom = y + height - 1
 
         def row_for(value: float) -> int:
-            fraction = 0.5 if high == low else min(1.0, max(0.0, (value - low) / (high - low)))
+            fraction = chart_fraction(value, low, high)
             return bottom - round(fraction * (height - 1))
 
         for index, _, _, value in columns:
             colour = self._history_colour(value, low, high)
             point_y = row_for(value)
             if style == "block":
-                fraction = 0.5 if high == low else min(1.0, max(0.0, (value - low) / (high - low)))
+                fraction = chart_fraction(value, low, high)
                 eighths = min(height * 8, max(1, round(fraction * height * 8)))
                 full_cells, partial_eighths = divmod(eighths, 8)
                 full_glyph = "#" if self.ascii_only else "█"
@@ -2900,11 +2867,11 @@ class TUIApp:
 
     def _card_candidates(self, records: dict[str, SensorRecord]) -> list[SensorRecord]:
         query = self.overlay_query.casefold().strip()
-        terms = self._sensor_query_terms(query)
+        terms = compile_query(query)
         matches: list[tuple[int, str, SensorRecord]] = []
         for record in records.values():
             reading = record.reading
-            if not self._matches_sensor_query(record, query, terms):
+            if not matches_reading(reading, terms):
                 continue
             label = str(getattr(reading, "label", ""))
             priority = 0 if query and label.casefold().startswith(query) else 1
@@ -3073,8 +3040,8 @@ class TUIApp:
             canvas.put(x, y + 3, "Waiting for samples…", "text.secondary", "surface.base", max_width=width)
             return
         low, high = min(nums), max(nums)
-        mean = statistics.fmean(nums)
-        summary = f"Min {self._format_value(low, record.reading.unit)}   Avg {self._format_value(mean, record.reading.unit)}   Max {self._format_value(high, record.reading.unit)}   Samples {len(nums)}"
+        mean = finite_mean(nums)
+        summary = f"Min {self._format_value(low, record.reading.unit)}   Sample avg {self._format_value(mean, record.reading.unit)}   Max {self._format_value(high, record.reading.unit)}   Samples {len(nums)}"
         canvas.put(x, y + 2, summary, "text.secondary", "surface.base", max_width=width)
         graph_y = y + 4
         if height > 5:
@@ -3106,8 +3073,8 @@ class TUIApp:
                     values,
                     graph_width,
                 )
-            canvas.put(x + 2, graph_y + height - 6, f"{axis_low:.2f}", "text.secondary", "surface.tile")
-            axis_high_label = f"{axis_high:.2f}"
+            canvas.put(x + 2, graph_y + height - 6, self._format_value(axis_low), "text.secondary", "surface.tile")
+            axis_high_label = self._format_value(axis_high)
             canvas.put(x + 2 + max(0, graph_width - len(axis_high_label)), graph_y + height - 6, axis_high_label, "text.secondary", "surface.tile")
 
     def _sparkline_for_height(self, values: list[float], width: int, height: int) -> list[str]:
@@ -3121,7 +3088,7 @@ class TUIApp:
         rows = [" " * len(values) for _ in range(height)]
         mutable = [list(row) for row in rows]
         for index, value in enumerate(values):
-            level = min(height - 1, int((value - low) / (high - low) * (height - 1)))
+            level = min(height - 1, int(chart_fraction(value, low, high) * (height - 1)))
             row = height - level - 1
             mutable[row][index] = "*" if self.ascii_only else "•"
             for below in range(row + 1, height):

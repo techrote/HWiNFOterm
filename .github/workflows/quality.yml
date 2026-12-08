@@ -45,6 +45,11 @@ jobs:
         run: |
           .\setup.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path -LiteralPath .venv\Scripts\python.exe -PathType Leaf)) {
+            throw "Setup did not produce the promised virtual-environment interpreter."
+          }
+          .\.venv\Scripts\python.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\Start-HWiNFOterm.cmd --demo --once --json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

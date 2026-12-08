@@ -240,6 +240,7 @@ class HistoryContinuityTests(unittest.TestCase):
         self.sample(3, 72)
         self.assertEqual(self.store.continuous_history_for("cpu:1"), [(1001, 72)])
         self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70), (1001, 71), (1001, 72)])
+        self.assertEqual(self.store.history_segments_for("cpu:1"), [[(1000, 70), (1001, 71)], [(1001, 72)]])
 
     def test_successful_identical_read_cannot_restore_summary_continuity(self):
         self.sample(1)
@@ -262,6 +263,7 @@ class HistoryContinuityTests(unittest.TestCase):
         self.sample(5, 74)
         self.assertEqual(self.store.continuous_history_for("cpu:1"), [(1004, 74)])
         self.assertEqual(len(self.store.history_for("cpu:1")), 3)
+        self.assertEqual(self.store.history_segments_for("cpu:1"), [[(1000, 70)], [(1002, 72)], [(1004, 74)]])
 
     def test_stale_gap_breaks_continuity_without_explicit_source_error(self):
         self.sample(1)
@@ -270,6 +272,40 @@ class HistoryContinuityTests(unittest.TestCase):
         self.sample(2, 76)
         self.assertEqual(self.store.continuous_history_for("cpu:1"), [(1006, 76)])
         self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70), (1006, 76)])
+        self.assertEqual(self.store.history_segments_for("cpu:1"), [[(1000, 70)], [(1006, 76)]])
+
+    def test_history_segment_boundaries_stay_aligned_after_age_eviction(self):
+        for sequence in range(1, 4):
+            self.clock = sequence
+            self.sample(sequence, sequence)
+        self.store.source_error("interrupt")
+        for sequence in range(4, 35):
+            self.clock = sequence
+            self.sample(sequence, sequence)
+        expected = [(1000 + sequence, sequence) for sequence in range(4, 35)]
+        self.assertEqual(self.store.history_segments_for("cpu:1"), [expected])
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), expected)
+
+    def test_segment_boundaries_wrap_with_the_fair_sample_budget(self):
+        store = TelemetryStore(
+            max_history_samples=3, monotonic_clock=lambda: self.clock,
+            wall_clock=lambda: 1000 + self.clock,
+        )
+        for sequence in range(6):
+            self.clock = sequence
+            if sequence == 4:
+                store.source_error("brief interruption")
+            store.ingest(frame(sequence, reading(value=sequence)))
+        self.assertEqual(store.history_segments_for("cpu:1"), [[(1003, 3)], [(1004, 4), (1005, 5)]])
+        self.assertEqual(store.continuous_history_for("cpu:1"), [(1004, 4), (1005, 5)])
+
+    def test_returned_segments_are_isolated_and_absent_keys_have_no_segments(self):
+        self.sample(1)
+        segments = self.store.history_segments_for("cpu:1")
+        segments[0].clear()
+        segments.append([(0, 999)])
+        self.assertEqual(self.store.history_segments_for("cpu:1"), [[(1000, 70)]])
+        self.assertEqual(self.store.history_segments_for("missing"), [])
 
     def test_pruned_history_never_resurrects_an_old_continuity_segment(self):
         self.sample(1)

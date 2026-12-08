@@ -208,6 +208,8 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(select_snapshot(original, "CPU °c", (key,)), original)
         self.assertEqual(select_snapshot(original, "GPU", (key,)).readings, {})
         self.assertEqual(select_snapshot(original, "CPU", ("absent",)).readings, {})
+        self.assertEqual(select_snapshot(original, 'kind:temperature label:"package temperature" -sensor:gpu', (key,)), original)
+        self.assertEqual(select_snapshot(original, 'kind:temperature -unit:°c').readings, {})
 
     def test_summary_json_is_machine_readable_and_does_not_enter_dashboard(self):
         self.record(outage=True)

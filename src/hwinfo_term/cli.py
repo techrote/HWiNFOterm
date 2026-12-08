@@ -19,6 +19,20 @@ from .terminal import _safe_text
 from .tui import TUIApp
 
 
+def _print(*values: object, file=None, end: str = "\n") -> None:
+    """Keep redirected plain output usable under legacy Windows code pages.
+
+    JSON remains lossless because it uses ASCII escapes. Plain text keeps every
+    representable character and escapes others rather than aborting a scan.
+    """
+    stream = sys.stdout if file is None else file
+    rendered = " ".join(str(value) for value in values) + end
+    encoding = getattr(stream, "encoding", None)
+    if encoding:
+        rendered = rendered.encode(encoding, errors="backslashreplace").decode(encoding)
+    stream.write(rendered)
+
+
 def _snapshot(args: argparse.Namespace) -> int:
     observed_at = time.time()
     summary = None
@@ -33,7 +47,7 @@ def _snapshot(args: argparse.Namespace) -> int:
             snap = demo_snapshot(1) if args.demo else read_snapshot()
             observed_at = time.time()
     except (SharedMemoryError, SessionError, OSError) as exc:
-        print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
+        _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
         return 2
     snap = select_snapshot(snap, args.filter, tuple(args.sensor))
     readings = sorted(snap.readings.values(), key=lambda item: (item.sensor.casefold(), item.label.casefold()))
@@ -45,24 +59,24 @@ def _snapshot(args: argparse.Namespace) -> int:
                             source_error=summary.last_error or None)
         # ASCII escapes keep JSON lossless when Windows redirects stdout through
         # a legacy code page. Console text modes still display Unicode labels.
-        print(json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2))
+        _print(json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2))
         return 0
     if summary:
-        print(f"RECORDED SESSION · historical data · final source state: {summary.last_state}")
+        _print(f"RECORDED SESSION · historical data · final source state: {summary.last_state}")
         if summary.last_error:
-            print(f"Source: {_safe_text(summary.last_error)}")
+            _print(f"Source: {_safe_text(summary.last_error)}")
         if not summary.complete:
-            print("Recording has no end marker; showing its valid recorded prefix.")
+            _print("Recording has no end marker; showing its valid recorded prefix.")
     if args.scan:
-        print(f"HWiNFOterm sensor catalog · {len(readings)} readings · poll token {snap.poll_time}")
-        print("KEY                                 SENSOR                         READING                         VALUE")
+        _print(f"HWiNFOterm sensor catalog · {len(readings)} readings · poll token {snap.poll_time}")
+        _print("KEY                                 SENSOR                         READING                         VALUE")
         for item in readings:
             value = "—" if item.value is None else f"{item.value:g} {_safe_text(item.unit)}".rstrip()
-            print(f"{_safe_text(item.key):35.35} {_safe_text(item.sensor):30.30} {_safe_text(item.label):31.31} {value}")
+            _print(f"{_safe_text(item.key):35.35} {_safe_text(item.sensor):30.30} {_safe_text(item.label):31.31} {value}")
         return 0
     for item in readings:
         value = "—" if item.value is None else f"{item.value:g} {_safe_text(item.unit)}".rstrip()
-        print(f"{_safe_text(item.sensor)} · {_safe_text(item.label)}: {value} [{_safe_text(item.key)}]")
+        _print(f"{_safe_text(item.sensor)} · {_safe_text(item.label)}: {value} [{_safe_text(item.key)}]")
     return 0
 
 
@@ -119,7 +133,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--duration", type=_positive_float, metavar="SECONDS", help="stop --record after this elapsed duration")
     parser.add_argument("--samples", type=_positive_int, metavar="COUNT", help="stop --record after this many poll attempts, including source errors")
     parser.add_argument("--speed", type=_positive_float, default=None, metavar="FACTOR", help="replay speed, 0.1–100 (default 1)")
-    parser.add_argument("--filter", default="", metavar="TEXT", help="match all terms across sensor names, labels, keys, kinds and units")
+    parser.add_argument("--filter", default="", metavar="QUERY", help="sensor query: words, quoted phrases, kind:/unit:/sensor:/label:/key: and -exclusions")
     parser.add_argument("--sensor", action="append", default=[], metavar="KEY", help="select an exact stable key for snapshots, recording or CSV; repeatable")
     parser.add_argument("--json", action="store_true", help="emit a snapshot, diagnostic report or session summary as JSON")
     return parser
@@ -143,15 +157,15 @@ def _record(args: argparse.Namespace) -> int:
         sequence += 1
         return demo_snapshot(sequence) if args.demo else read_snapshot()
 
-    print(f"Recording {'SIMULATED DEMO' if args.demo else 'HWiNFO'} to {_safe_text(str(args.record))}; Ctrl+C stops cleanly.", file=sys.stderr)
+    _print(f"Recording {'SIMULATED DEMO' if args.demo else 'HWiNFO'} to {_safe_text(str(args.record))}; Ctrl+C stops cleanly.", file=sys.stderr)
     try:
         result = capture_session(args.record, read, provider="simulated-demo" if args.demo else "HWiNFO-SM2",
                                  interval=interval, stale_after=stale_after, duration=args.duration, samples=args.samples,
                                  query=args.filter, keys=tuple(args.sensor))
     except (OSError, SessionError, ValueError) as exc:
-        print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
+        _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
         return 2
-    print(f"Saved {result.snapshots} snapshots ({result.fresh_samples} fresh), {result.errors} source errors, "
+    _print(f"Saved {result.snapshots} snapshots ({result.fresh_samples} fresh), {result.errors} source errors, "
           f"{result.elapsed:.2f}s; stopped by {result.reason}.", file=sys.stderr)
     if result.reason == "interrupted":
         return 130
@@ -162,7 +176,7 @@ def _summary(args: argparse.Namespace) -> int:
     try:
         summary = inspect_session(args.replay)
     except (OSError, SessionError) as exc:
-        print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
+        _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
         return 2
     document = {
         "historical": True, "provider": summary.header.provider,
@@ -174,27 +188,27 @@ def _summary(args: argparse.Namespace) -> int:
         "final_source_error": summary.last_error or None,
     }
     if args.json:
-        print(json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2))
+        _print(json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2))
     else:
-        print(f"HWiNFOterm recorded session · {summary.header.provider} · historical data")
-        print(f"Duration: {summary.elapsed:.2f}s | Snapshots: {summary.snapshots} ({summary.fresh_samples} fresh) | Source errors: {summary.errors}")
-        print(f"Readings: {len(summary.sensor_keys)} | Final source: {summary.last_state} | End: {summary.reason}")
+        _print(f"HWiNFOterm recorded session · {summary.header.provider} · historical data")
+        _print(f"Duration: {summary.elapsed:.2f}s | Snapshots: {summary.snapshots} ({summary.fresh_samples} fresh) | Source errors: {summary.errors}")
+        _print(f"Readings: {len(summary.sensor_keys)} | Final source: {summary.last_state} | End: {summary.reason}")
         if summary.last_error:
-            print(f"Source error: {_safe_text(summary.last_error)}")
+            _print(f"Source error: {_safe_text(summary.last_error)}")
         if not summary.complete:
-            print("No end marker: this is an incomplete recording with a valid recorded prefix.")
+            _print("No end marker: this is an incomplete recording with a valid recorded prefix.")
     return 0
 
 
 def _doctor(args: argparse.Namespace) -> int:
     report = diagnostic_report(_state_directory(args), demo=args.demo, replay=args.replay, read=read_snapshot)
     if args.json:
-        print(json.dumps(report, ensure_ascii=True, allow_nan=False, indent=2))
+        _print(json.dumps(report, ensure_ascii=True, allow_nan=False, indent=2))
     else:
-        print(f"HWiNFOterm {__version__} · startup diagnostics")
+        _print(f"HWiNFOterm {__version__} · startup diagnostics")
         for check in report["checks"]:
-            print(f"[{check['status'].upper()}] {check['name']}: {_safe_text(check['message'])}")
-        print(f"Settings: {_safe_text(report['state_dir'])}")
+            _print(f"[{check['status'].upper()}] {check['name']}: {_safe_text(check['message'])}")
+        _print(f"Settings: {_safe_text(report['state_dir'])}")
     return 0 if report["ok"] else 2
 
 
@@ -225,12 +239,12 @@ def _main(argv: list[str] | None = None) -> int:
         try:
             count = export_csv(args.replay, args.export_csv, query=args.filter, keys=tuple(args.sensor))
         except (OSError, SessionError) as exc:
-            print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
+            _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
             return 2
-        print(f"Exported {count} recorded rows to {_safe_text(str(args.export_csv))}.")
+        _print(f"Exported {count} recorded rows to {_safe_text(str(args.export_csv))}.")
         return 0
     if not sys.stdin.isatty() or not sys.stdout.isatty():
-        print("HWiNFOterm needs an interactive terminal. Use --once, --scan, --record or --doctor for non-interactive operation.", file=sys.stderr)
+        _print("HWiNFOterm needs an interactive terminal. Use --once, --scan, --record or --doctor for non-interactive operation.", file=sys.stderr)
         return 2
 
     if args.replay is not None:
@@ -239,7 +253,7 @@ def _main(argv: list[str] | None = None) -> int:
             if not summary.snapshots:
                 raise SessionError("recording contains no successful snapshots to display")
         except (OSError, SessionError) as exc:
-            print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
+            _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
             return 2
     state_dir = _state_directory(args)
     config, config_error = load_config(state_dir)
