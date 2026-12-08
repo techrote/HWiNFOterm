@@ -159,6 +159,12 @@ and wakes the worker, then uses a bounded join. Replay has its own short,
 interruptible waits and freezes its cursor when stopped. Do not reuse a Python
 thread object for replay restart.
 
+Live/demo workers recheck stop after clearing the wake event, after acquiring
+the store lock and around observer notification. Clearing a wake must not lose
+a concurrent stop and enter another read/backoff cycle. A native read or queued
+store operation can outlast the bounded join; its eventual sample or error is
+discarded instead of changing a stopped source.
+
 Replay rechecks cancellation after acquiring the store lock, before applying
 queued events, header settings, completion or failure state. A bounded `stop()`
 can return while a file read or store-lock acquisition is still blocked; its
@@ -167,6 +173,7 @@ worker, do not parse another record. Unvalidated EOF remains unknown rather
 than becoming complete or invalid through later work.
 
 [Reader reliability tests](../tests/test_reader_reliability.py),
+[live/demo stop-boundary tests](../tests/test_poller_stop_boundaries.py),
 [replay control tests](../tests/test_replay_controls.py),
 [stop-boundary tests](../tests/test_replay_stop_boundaries.py) and
 [render scheduling tests](../tests/test_render_scheduling.py) exercise callback

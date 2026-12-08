@@ -68,12 +68,20 @@ class QueryPersistenceTests(unittest.TestCase):
         self.assertEqual(self.matches(rows, self.roundtrip(query)), ["match"])
 
     def test_oversized_or_wrong_type_saved_queries_warn_instead_of_applying_a_prefix(self):
-        for value in ("a" * (MAX_QUERY_LENGTH + 1), None, False, ["temperature"], {"label": "temperature"}):
+        for value in ("a" * (MAX_QUERY_LENGTH + 1), None, False, ["temperature"], {"label": "temperature"},
+                      "label:\ud800", "key:\udfff", "\ud83d\udd25"):
             with self.subTest(kind=type(value).__name__):
                 config, warning = normalize({"version": 1, "filter_text": value})
                 self.assertEqual(config.get("filter_text", ""), "")
                 self.assertIn("filter_text", warning)
                 self.assertIn(str(MAX_QUERY_LENGTH), warning)
+
+    def test_valid_unicode_and_non_bmp_queries_remain_lossless(self):
+        query = 'sensor:"温度🔥" -label:"電圧⚡"'
+        self.assertEqual(self.roundtrip(query), query)
+        rows = [replace(self.reading, key="match", sensor="温度🔥", label="CPU"),
+                replace(self.reading, key="excluded", sensor="温度🔥", label="電圧⚡")]
+        self.assertEqual(self.matches(rows, query), ["match"])
 
     def test_absent_and_empty_queries_remain_valid_unfiltered_settings(self):
         config, warning = normalize({"version": 1})

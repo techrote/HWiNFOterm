@@ -36,6 +36,8 @@ Diagnostics read settings and the selected source without writing configuration.
 
 An invalid configuration can produce a recovery warning if a usable backup is available. A source error includes a next step, such as starting HWiNFO's Sensors window. `--doctor` exits with code `2` when an error remains and `0` when its checks have no error; informational or recovery warnings remain in the report.
 
+Diagnostic JSON distinguishes effective runtime `settings` from `saved_settings`. Each field's `settings_origin` identifies recorded timing, a command-line override or saved/default values. Replay polling and stale timing come from the fully validated recording header; when that recording is invalid, those effective timings are unavailable. Plain diagnostics also print the effective polling/stale values and their origins.
+
 If a publisher terminates while updating shared memory, an abandoned mutex can leave a partially updated buffer. HWiNFOterm reports that condition instead of accepting potentially mixed readings. During a live run or recording, recovery requires a different provider poll token before the buffer is trusted again; a retry alone does not turn the interrupted copy into fresh data.
 
 ## Find the readings you want
@@ -98,6 +100,8 @@ Help and Source pages wrap to the terminal width and scroll with arrows, `PageUp
 
 ### Read history in samples or elapsed time
 
+The dedicated History view (`3`) keeps the selected reading's value, quality and plot visible at 40×10, as well as in larger terminals.
+
 The default **Samples** chart shows observations in sequence. `Z` switches between Samples and **Time**. In Time mode, `{` and `}` zoom the visible span from 10 seconds through 24 hours; F3 also exposes the axis and span settings. Empty time bins remain empty. Bins containing several values retain their minimum/maximum envelope so a brief spike is not hidden by the final sample alone.
 
 `!` marks an explicit source interruption, missing/invalid value or stale segment, including an outage shorter than the polling interval. Charts do not interpolate those gaps. Replay uses recorded elapsed time, and the last window freezes at the end of the recording.
@@ -114,10 +118,10 @@ The default **Samples** chart shows observations in sequence. `Z` switches betwe
 | Colour | Auto, truecolour, 256 colours, 16 colours, monochrome |
 | Character set | Unicode or ASCII |
 | Mouse | Enabled or disabled |
-
-During replay, the polling interval and stale threshold are fixed to the recording's original values. Display and history settings remain adjustable, and the playback controls change the speed without rewriting those source timings.
 | Chart axis | Samples or Time |
 | Time span | 10 seconds–24 hours |
+
+During replay, the polling interval and stale threshold are fixed to the recording's original values. Display and history settings remain adjustable, and the playback controls change the speed without rewriting those source timings.
 
 Use `Up` / `Down` or `Tab` to choose a setting, `Left` / `Right` to adjust it, or type a numeric replacement. `Ctrl+A` clears a numeric field. `Enter` or `Ctrl+S` applies the entire panel; `Escape` discards uncommitted changes. Invalid values leave the current settings intact. Applying colour, ASCII or mouse settings updates the running terminal; choosing Auto keeps that preference for the next launch.
 

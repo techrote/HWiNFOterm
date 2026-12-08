@@ -66,6 +66,33 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 
+def startup_config(
+    saved: dict[str, Any], *, poll_interval: float | None = None,
+    stale_after: float | None = None, history_seconds: int | None = None,
+    colour_mode: str | None = None, ascii_only: bool | None = None,
+    mouse: bool | None = None,
+) -> dict[str, Any]:
+    """Apply parsed startup options without changing the loaded configuration.
+
+    CLI, capture and diagnostics share these bounds. Replay subsequently takes
+    source timing from its validated recording; these options never rewrite it.
+    """
+    config = dict(saved)
+    if poll_interval is not None:
+        config["poll_interval"] = min(5.0, max(0.25, poll_interval))
+    if stale_after is not None:
+        config["stale_after"] = min(120.0, max(1.0, stale_after))
+    if history_seconds is not None:
+        config["history_seconds"] = min(86_400, max(30, history_seconds))
+    if colour_mode is not None:
+        config["colour_mode"] = colour_mode
+    if ascii_only is not None:
+        config["ascii"] = ascii_only
+    if mouse is not None:
+        config["mouse"] = mouse
+    return config
+
+
 def default_state_dir() -> Path:
     if os.name == "nt":
         root = os.environ.get("LOCALAPPDATA")
@@ -245,10 +272,11 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
     if isinstance(raw.get("selected_sensor"), str) and len(raw["selected_sensor"]) <= MAX_READING_KEY_LENGTH:
         cfg["selected_sensor"] = raw["selected_sensor"]
     filter_text = raw.get("filter_text")
-    if isinstance(filter_text, str) and len(filter_text) <= MAX_QUERY_LENGTH:
+    if (isinstance(filter_text, str) and len(filter_text) <= MAX_QUERY_LENGTH
+            and not any(0xD800 <= ord(char) <= 0xDFFF for char in filter_text)):
         cfg["filter_text"] = filter_text
     elif "filter_text" in raw:
-        error = error or f"Invalid filter_text; sensor queries must be strings of at most {MAX_QUERY_LENGTH} characters and the filter is disabled"
+        error = error or f"Invalid filter_text; sensor queries must be valid Unicode strings of at most {MAX_QUERY_LENGTH} characters and the filter is disabled"
     try:
         cfg["watch_index"] = max(0, min(255, int(raw.get("watch_index", 0))))
     except (TypeError, ValueError, OverflowError):
@@ -360,7 +388,9 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
 def load_config(state_dir: Path) -> tuple[dict[str, Any], str | None]:
     path = config_path(state_dir)
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        # Accept an optional UTF-8 signature from an external editor while
+        # leaving the original bytes untouched until an explicit save.
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(raw, dict):
             raise ValueError("configuration root must be a JSON object")
         return normalize(raw)
@@ -373,7 +403,7 @@ def load_config(state_dir: Path) -> tuple[dict[str, Any], str | None]:
     # until the user next changes settings or quits normally.
     backup = path.with_suffix(".json.bak")
     try:
-        raw = json.loads(backup.read_text(encoding="utf-8"))
+        raw = json.loads(backup.read_text(encoding="utf-8-sig"))
         if not isinstance(raw, dict):
             raise ValueError("configuration root must be a JSON object")
         cfg, warning = normalize(raw)
@@ -410,7 +440,7 @@ def save_config(state_dir: Path, config: dict[str, Any]) -> None:
     path = config_path(state_dir)
     try:
         previous = path.read_bytes()
-        raw = json.loads(previous.decode("utf-8"))
+        raw = json.loads(previous.decode("utf-8-sig"))
         _, warning = normalize(raw)
         # Never replace a recoverable backup with a corrupt primary. Validate
         # opaque/unknown fields as well, without discarding them from the copy.

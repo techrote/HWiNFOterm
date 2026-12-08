@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 
 from build_portable import _json_bytes, _normalized_text, _write_atomic, _zip_bytes
-from verify_portable import MAX_PACKAGE_BYTES, _archive_files, _check_hashes, inspect_archive
+from verify_portable import MAX_PACKAGE_BYTES, _archive_files, _check_hashes, _read_archive_bytes, inspect_archive
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,10 +27,10 @@ LOCK_PATH = Path(__file__).with_name("windows_runtime.json")
 MAX_RUNTIME_DOWNLOAD = 32 * 1024 * 1024
 LAUNCHER = b'''@echo off\r
 setlocal EnableExtensions DisableDelayedExpansion\r
-rem This bundle always uses its own interpreter. Preserve the caller's cwd.\r
+rem Use the private interpreter in isolated mode. Preserve the caller's cwd.\r
 if not exist "%~dp0runtime\\python.exe" goto incomplete\r
 if not exist "%~dp0application\\hwinfo-term.py" goto incomplete\r
-"%~dp0runtime\\python.exe" "%~dp0application\\hwinfo-term.py" %*\r
+"%~dp0runtime\\python.exe" -I "%~dp0application\\hwinfo-term.py" %*\r
 exit /b %errorlevel%\r
 :incomplete\r
 echo HWiNFOterm standalone files are missing. Extract the entire Windows bundle. 1>&2\r
@@ -101,9 +101,7 @@ def runtime_metadata(lock: dict[str, object]) -> dict[str, object]:
 
 
 def read_runtime(path: Path, lock: dict[str, object]) -> dict[str, bytes]:
-    if path.stat().st_size > MAX_RUNTIME_DOWNLOAD:
-        raise ValueError("Runtime download exceeds the 32 MiB validation limit")
-    contents = path.read_bytes()
+    contents = _read_archive_bytes(path, limit=MAX_RUNTIME_DOWNLOAD)
     if len(contents) != lock["bytes"] or hashlib.sha256(contents).hexdigest() != lock["sha256"]:
         raise ValueError("Runtime ZIP differs from the pinned official CPython download")
     files = _archive_files(io.BytesIO(contents), expected=set(lock["files"]))
@@ -124,8 +122,8 @@ def download_runtime(destination: Path, lock: dict[str, object]) -> Path:
 
 
 def build(application_archive: Path, runtime_archive: Path, output_dir: Path) -> dict[str, Path]:
-    application, original = inspect_archive(application_archive)
-    original_bytes = application_archive.read_bytes()
+    original_bytes = _read_archive_bytes(application_archive)
+    application, original = inspect_archive(io.BytesIO(original_bytes))
     if original_bytes != _zip_bytes(application):
         raise ValueError("Use an unmodified deterministic portable ZIP from build_portable.py")
     lock = runtime_lock()

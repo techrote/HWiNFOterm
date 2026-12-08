@@ -276,6 +276,7 @@ class TUIApp:
         self._page_sizes: dict[str, int] = {}
         self.previous_frame = None
         self.previous_size: tuple[int, int] | None = None
+        self._rendered_size: tuple[int, int] | None = None
         self.drag: dict[str, Any] | None = None
         self.cards_selected_index: int | None = None
         self.cards_edit_index: int | None = None
@@ -310,8 +311,14 @@ class TUIApp:
         self.config["ascii"] = self.ascii_only
         self.config["mouse"] = self.mouse_enabled
         self.config["colour_mode"] = self.colour_preference
+        saved_config = self.config
+        if self.drag:
+            # A watch event may save while a pointer resize is only a preview.
+            # Keep the new event, but persist geometry only after release.
+            saved_config = copy.deepcopy(self.config)
+            self._restore_drag_geometry(saved_config, self.drag)
         try:
-            save_config(self.state_dir, self.config)
+            save_config(self.state_dir, saved_config)
         except (OSError, TypeError, ValueError) as exc:
             self.save_error = f"Could not save settings: {exc}"
             self._message(self.save_error, 8)
@@ -447,6 +454,7 @@ class TUIApp:
     def _dispatch(self, command_id: str) -> None:
         if command_id not in COMMAND_REGISTRY:
             return
+        self._cancel_drag()
         if self.overlay == "palette":
             self.overlay = None
             self.overlay_query = ""
@@ -1281,7 +1289,6 @@ class TUIApp:
         self._sample_count = sample_count
         self._source_interruption_count = status.interruption_count
         now = time.time()
-        clock = time.monotonic()
         changed = False
         for watch in self.config.get("watches", []):
             watch_id = id(watch)
@@ -1322,12 +1329,14 @@ class TUIApp:
                 pending = self._watch_pending.get(watch_id)
                 observation_clock = record.observed_monotonic if record.observed_monotonic is not None else record.observed_at
                 if pending is None or not 0 <= observation_clock - pending[1] < self.store.stale_after:
-                    watch["since"] = now
-                    pending = (clock, observation_clock)
+                    watch["since"] = record.observed_at
+                    pending = (observation_clock, observation_clock)
                     changed = True
                 self._watch_pending[watch_id] = (pending[0], observation_clock)
                 duration = max(0.0, float(watch.get("duration", 0)))
-                if clock - pending[0] >= duration:
+                # Delayed rendering cannot supply additional trigger evidence.
+                # Only accepted observation times advance the required dwell.
+                if observation_clock - pending[0] >= duration:
                     watch["active"] = True
                     self._watch_pending.pop(watch_id, None)
                     changed = True
@@ -1386,39 +1395,51 @@ class TUIApp:
         self.overlay = None
         self.event_detail = None
 
+    @staticmethod
+    def _restore_drag_geometry(config: dict[str, Any], drag: dict[str, Any]) -> None:
+        """Project the committed geometry into live state or a save snapshot."""
+        if drag["axis"] == "recent_column":
+            config["history_column_widths"] = copy.deepcopy(drag["before_widths_setting"])
+        elif drag["axis"] == "cards_column":
+            config["cards_column_widths"] = copy.deepcopy(drag["before_widths_setting"])
+        elif drag["axis"] == "recent_chart_split":
+            key = drag["key"]
+            widths = config.setdefault("history_stats_widths", {})
+            if drag["before_stats_width"] is None:
+                widths.pop(key, None)
+            else:
+                widths[key] = drag["before_stats_width"]
+        elif drag["axis"] == "recent_card":
+            key = drag["key"]
+            rows = config.setdefault("history_chart_rows", {})
+            if drag["before_chart_rows"] is None:
+                rows.pop(key, None)
+            else:
+                rows[key] = drag["before_chart_rows"]
+        elif drag["axis"] in {"column", "row"}:
+            config["column_ratio"] = drag["before_column"]
+            config["row_ratio"] = drag["before_row"]
+
     def _cancel_drag(self) -> None:
         if not self.drag:
             return
-        if self.drag["axis"] == "recent_column":
-            self.config["history_column_widths"] = copy.deepcopy(self.drag["before_widths_setting"])
-        elif self.drag["axis"] == "cards_column":
-            self.config["cards_column_widths"] = copy.deepcopy(self.drag["before_widths_setting"])
-        elif self.drag["axis"] == "recent_chart_split":
-            key = self.drag["key"]
-            widths = self.config.setdefault("history_stats_widths", {})
-            if self.drag["before_stats_width"] is None:
-                widths.pop(key, None)
-            else:
-                widths[key] = self.drag["before_stats_width"]
-        elif self.drag["axis"] == "recent_card":
-            key = self.drag["key"]
-            rows = self.config.setdefault("history_chart_rows", {})
-            if self.drag["before_chart_rows"] is None:
-                rows.pop(key, None)
-            else:
-                rows[key] = self.drag["before_chart_rows"]
-        elif self.drag["axis"] == "cards_reorder":
-            pass
-        elif self.drag["axis"] in {"column", "row"}:
+        self._restore_drag_geometry(self.config, self.drag)
+        if self.drag["axis"] in {"column", "row"}:
             self.column_ratio = self.drag["before_column"]
             self.row_ratio = self.drag["before_row"]
         self.drag = None
 
     def _handle_event(self, event: Event) -> None:
+        if self.drag and event.kind in {"key", "text", "paste", "eof"}:
+            self._cancel_drag()
+            if event.kind == "key" and event.key == "escape":
+                return
         if event.kind == "eof":
             self.quit_requested = True
             return
         if event.kind == "focus" and event.action == "out":
+            self.last_click = None
+            self.last_right_click = None
             if self.drag:
                 self._cancel_drag()
             return
@@ -2000,6 +2021,8 @@ class TUIApp:
         return offset
 
     def _handle_mouse(self, event: Event) -> None:
+        if self.drag and event.action in {"press", "wheel"}:
+            self._cancel_drag()
         if event.action == "move" and self.drag:
             width, height = shutil.get_terminal_size((120, 40))
             if self.drag["axis"] == "cards_reorder":
@@ -2069,7 +2092,7 @@ class TUIApp:
             elif drag["axis"] == "cards_column":
                 self._message("Cards column widths updated")
             elif drag["axis"] == "recent_card":
-                self._message(f"History chart height: {self.config['history_chart_rows'][drag['key']]} rows")
+                self._message(f"History chart height: {self._history_chart_rows(drag['key'])} rows")
             elif drag["axis"] == "recent_chart_split":
                 widths = self.config.setdefault("history_stats_widths", {})
                 self._message(f"Chart/readout split: {widths.get(drag['key'], drag['start_stats_width'])} cells")
@@ -2389,6 +2412,7 @@ class TUIApp:
             self.quit_requested = True
         finally:
             self._terminal_session = None
+            self._cancel_drag()
             self.reader.stop()
             if self.theme_editing:
                 self._dispatch("theme.cancel")
@@ -2426,6 +2450,11 @@ class TUIApp:
         return max(0.001, delay)
 
     def _render_frame(self, width: int, height: int, records: dict[str, SensorRecord], status: SourceStatus) -> None:
+        if self._rendered_size is not None and self._rendered_size != (width, height):
+            # Pointer coordinates belong to the old layout. A terminal resize
+            # cannot turn an unfinished preview into a committed adjustment.
+            self._cancel_drag()
+        self._rendered_size = (width, height)
         canvas = Canvas(width, height, self.ascii_only)
         self.hits = []
         if width < 40 or height < 10:

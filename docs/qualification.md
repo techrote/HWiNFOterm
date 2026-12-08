@@ -20,7 +20,7 @@ tests each published pull-request head independently.
 | Session statistics | [Independent statistics report](qualification/session-statistics-2026-12-08.json) | 1,000 cases, 60,184 events and 11,997 series; exact count/extrema/coverage checks and a largest observed mean difference of about 3.41×10⁻¹³ |
 | Redraw cost | [Reproducible terminal comparison](redraw-performance.md) | Identical 1,000-reading terminal workloads at two public checkpoints, including equal provider update/notification counts and restored terminal state |
 | Real-time terminal endurance | [Completed 30-minute run](evidence/pty-soak-1800s-758debe.json) | 882 input actions, 106 resizes and injected source outages; approximately 64.4 MiB peak RSS, three open descriptors and successful exit/restoration |
-| Compact interaction | [Cards and Recent witness](compact-views-qualification.md) | 24 rendered frames from real 40×10 terminals, including synthetic live styling, demo, actual replay, missing slots, full/hidden chrome and restored terminal state |
+| Compact interaction | [Cards, Recent and dedicated History witnesses](compact-views-qualification.md) | Initial 24-frame collection check and 48-frame follow-up from real 40×10 terminals, including synthetic live styling, demo, actual replay, history gaps and zoom, missing slots, full/hidden chrome and restored terminal state |
 | Earlier-reader compatibility | [Recording compatibility report](evidence/recording-compatibility.json) | An earlier published version-1 reader accepted a new size-limited capture, its complete end marker and its statistical observations |
 
 The parser report found 25,355 accepted and 24,645 rejected mutations, with no
@@ -61,6 +61,7 @@ The complete machine-readable mapping is
 | Recording limits and later terminal source | `cef44ed8176a` | [`9c99c9117721`](https://github.com/techrote/HWiNFOterm/commit/9c99c91177211b88ee06cb080683dab07c4d0535) |
 | Earlier-reader compatibility | `f45f2d7b83c8` | [`8c7548eeef99`](https://github.com/techrote/HWiNFOterm/commit/8c7548eeef9955398b06d2dcf17c64e3167e5ba6) |
 | Compact Cards and Recent | `a76334605dc4` | [`d563a7a1c15c`](https://github.com/techrote/HWiNFOterm/commit/d563a7a1c15cf0ed86982447054429b097b316eb) |
+| Compact dedicated History | `7292ca7342bd` | [`53d04205509f8`](https://github.com/techrote/HWiNFOterm/commit/53d04205509f82db8d0e6e275226cea2ae2f6574) |
 
 For example, to repeat the archived semantics campaign in an isolated checkout:
 

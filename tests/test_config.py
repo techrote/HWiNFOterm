@@ -107,14 +107,20 @@ class ConfigStorageTests(unittest.TestCase):
 
     def test_escaped_surrogate_in_imported_labels_does_not_poison_future_saves(self):
         config = deepcopy(DEFAULT_CONFIG)
-        config["filter_text"] = "CPU 温度 \ud800"
+        label = "CPU 温度 \ud800"
+        # Imported display labels can be retained safely as JSON escapes.
+        # Queries have a stricter contract: an invalid query is rejected whole
+        # rather than silently changing which reading it selects.
+        config["events"] = [{"label": label, "sensor": "cpu", "watch": "w",
+                             "state": "triggered", "value": 80.0}]
         save_config(self.state_dir, config)
         first = self.path.read_bytes()
         self.assertIn("温度".encode("utf-8"), first)
         self.assertIn(b"\\ud800", first)
-        self.assertEqual(json.loads(first)["filter_text"], config["filter_text"])
-        restored, _ = load_config(self.state_dir)
-        self.assertEqual(restored["filter_text"], config["filter_text"])
+        self.assertEqual(json.loads(first)["events"][0]["label"], label)
+        restored, warning = load_config(self.state_dir)
+        self.assertIsNone(warning)
+        self.assertEqual(restored["events"][0]["label"], label)
         restored["pinned"] = ["cpu"]
         save_config(self.state_dir, restored)
         self.assertEqual(self.backup.read_bytes(), first)

@@ -99,6 +99,29 @@ class PortableDistributionTests(unittest.TestCase):
         else:
             self.assertIsNone(report["native_console"])
 
+    def test_archive_replacement_cannot_mislabel_the_executed_payload(self):
+        archive = self.root / "replaced-portable.zip"
+        original_bytes = self.outputs["archive"].read_bytes()
+        archive.write_bytes(original_bytes)
+        inspect = verifier.inspect_archive
+
+        def replace_after_inspection(source):
+            result = inspect(source)
+            archive.write_bytes(b"Unvalidated replacement, not a ZIP.")
+            return result
+
+        with patch.object(verifier, "inspect_archive", side_effect=replace_after_inspection):
+            report = verifier.verify(archive)
+        self.assertEqual(report["result"], "pass")
+        self.assertEqual(report["archive_sha256"], hashlib.sha256(original_bytes).hexdigest())
+        self.assertNotEqual(report["archive_sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
+
+    def test_input_byte_limit_applies_even_to_trailing_non_payload_bytes(self):
+        archive = self.root / "oversized-input.zip"
+        archive.write_bytes(b"x" * 1025)
+        with self.assertRaisesRegex(ValueError, "Archive input exceeds"):
+            verifier._read_archive_bytes(archive, limit=1024)
+
     def altered_archive(self, transform):
         with zipfile.ZipFile(self.outputs["archive"]) as archive:
             files = {name: archive.read(name) for name in archive.namelist()}
@@ -173,6 +196,21 @@ class PortableDistributionTests(unittest.TestCase):
         self.assertEqual(report["sha256"], hashlib.sha256(wheel.read_bytes()).hexdigest())
         self.assertEqual(report["matched_application_modules"], len(manifest["modules"]) - 1)
         self.assertEqual(report["version"], manifest["version"])
+
+    def test_wheel_replacement_cannot_mislabel_the_validated_modules(self):
+        wheel, manifest = self.wheel_archive()
+        original_bytes = wheel.read_bytes()
+        archive_files = verifier._archive_files
+
+        def replace_after_inspection(source, **kwargs):
+            result = archive_files(source, **kwargs)
+            wheel.write_bytes(b"Unvalidated replacement wheel.")
+            return result
+
+        with patch.object(verifier, "_archive_files", side_effect=replace_after_inspection):
+            report = verifier._verify_wheel(wheel, manifest)
+        self.assertEqual(report["sha256"], hashlib.sha256(original_bytes).hexdigest())
+        self.assertNotEqual(report["sha256"], hashlib.sha256(wheel.read_bytes()).hexdigest())
 
     def test_wheel_module_mismatch_is_rejected_before_execution(self):
         for transform in (
@@ -278,6 +316,25 @@ class PortableDistributionTests(unittest.TestCase):
                 self.assertEqual(completed.returncode, expected, completed.stderr + completed.stdout)
                 if expected == 0:
                     self.assertEqual(json.loads(completed.stdout)["provider"], "simulated-demo")
+
+    @unittest.skipUnless(os.name == "nt", "requires native Windows command processor")
+    def test_windows_launchers_ignore_poisoned_python_startup_environment(self):
+        environment = dict(os.environ)
+        poison = self.root / "poisoned startup modules"
+        poison.mkdir()
+        (poison / "sitecustomize.py").write_text("raise RuntimeError('External startup code must not run')\n", encoding="ascii")
+        environment.update(PYTHONHOME=str(self.root / "nonexistent python home"), PYTHONPATH=str(poison), PYTHONINSPECT="1")
+        command_processor = os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe")
+        for launcher in (ROOT / "Start-HWiNFOterm.cmd", self.extracted / "Start-HWiNFOterm.cmd"):
+            with self.subTest(launcher=str(launcher)):
+                completed = subprocess.run(
+                    f'"{command_processor}" /d /s /c ""{launcher}" --demo --once --json"',
+                    cwd=self.root, env=environment, stdin=subprocess.DEVNULL, capture_output=True,
+                    text=True, encoding="utf-8", errors="replace", timeout=30,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+                self.assertEqual(json.loads(completed.stdout)["provider"], "simulated-demo")
+                self.assertFalse(completed.stderr)
 
     @unittest.skipUnless(os.name == "nt", "requires native Windows command processor")
     def test_windows_launcher_records_relative_to_the_callers_directory(self):
