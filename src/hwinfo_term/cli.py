@@ -140,6 +140,7 @@ def build_parser() -> argparse.ArgumentParser:
     modes.add_argument("--export-csv", type=Path, metavar="CSV", help="export --replay SESSION to a new spreadsheet-safe CSV file")
     parser.add_argument("--duration", type=_positive_float, metavar="SECONDS", help="stop --record after this elapsed duration")
     parser.add_argument("--samples", type=_positive_int, metavar="COUNT", help="stop --record after this many poll attempts, including source errors")
+    parser.add_argument("--max-size-mib", type=_positive_int, metavar="MIB", help="stop --record cleanly before this file-size budget (1-1048576 MiB; default unlimited)")
     parser.add_argument("--speed", type=_positive_float, default=None, metavar="FACTOR", help="replay speed, 0.1–100 (default 1)")
     parser.add_argument("--filter", default="", metavar="QUERY", help="sensor query: words, quoted phrases, kind:/unit:/sensor:/label:/key: and -exclusions")
     parser.add_argument("--sensor", action="append", default=[], metavar="KEY", help="select an exact stable key for snapshots, recording, summaries or CSV; repeatable")
@@ -169,12 +170,15 @@ def _record(args: argparse.Namespace) -> int:
     try:
         result = capture_session(args.record, read, provider="simulated-demo" if args.demo else "HWiNFO-SM2",
                                  interval=interval, stale_after=stale_after, duration=args.duration, samples=args.samples,
-                                 query=args.filter, keys=tuple(args.sensor))
+                                 query=args.filter, keys=tuple(args.sensor),
+                                 max_bytes=args.max_size_mib * 1024**2 if args.max_size_mib is not None else None)
     except (OSError, SessionError, ValueError) as exc:
         _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
         return 2
     _print(f"Saved {result.snapshots} snapshots ({result.fresh_samples} fresh), {result.errors} source errors, "
-          f"{result.elapsed:.2f}s; stopped by {result.reason}.", file=sys.stderr)
+          f"{result.recorded_elapsed:.2f}s recorded, {result.bytes_written:,} bytes; stopped by {result.reason}.", file=sys.stderr)
+    if result.reason == "size" and result.elapsed > result.recorded_elapsed:
+        _print(f"Capture ran for {result.elapsed:.2f}s; the next observation did not fit and is not included.", file=sys.stderr)
     if result.reason == "interrupted":
         return 130
     return 0 if result.snapshots else 2
@@ -195,6 +199,8 @@ def _summary(args: argparse.Namespace) -> int:
         "end_reason": summary.reason, "final_source_state": summary.last_state,
         "final_source_error": summary.last_error or None,
         "source_age_seconds": summary.source_age_seconds,
+        "capture_selection": summary.header.capture_selection,
+        "recording_max_bytes": summary.header.max_bytes,
         "statistics": summary.statistics,
         "statistics_method": "Fresh observations; held-value time mean over covered intervals only. Outages, missing readings and stale tails are excluded. Unit/kind changes are separate series.",
     }
@@ -204,6 +210,14 @@ def _summary(args: argparse.Namespace) -> int:
         _print(f"HWiNFOterm recorded session · {summary.header.provider} · historical data")
         _print(f"Duration: {summary.elapsed:.2f}s | Snapshots: {summary.snapshots} ({summary.fresh_samples} fresh) | Source errors: {summary.errors}")
         _print(f"Readings: {len(summary.sensor_keys)} | Final source: {summary.last_state} | End: {summary.reason}")
+        if not summary.header.selection_known:
+            _print("Capture selection: unknown (not recorded by this file)")
+        elif summary.header.selection_query or summary.header.selection_keys:
+            _print(f"Capture selection: {_safe_text(summary.header.selection_query) or '(no text filter)'} | {len(summary.header.selection_keys)} exact keys")
+        else:
+            _print("Capture selection: all readings")
+        if summary.header.max_bytes is not None:
+            _print(f"Recording size budget: {summary.header.max_bytes:,} bytes")
         if summary.last_error:
             _print(f"Source error: {_safe_text(summary.last_error)}")
         if not summary.complete:
@@ -242,8 +256,12 @@ def _main(argv: list[str] | None = None) -> int:
         parser.error("--summary and --export-csv require --replay SESSION")
     if args.record is not None and args.replay is not None:
         parser.error("--record cannot be combined with --replay")
-    if (args.duration is not None or args.samples is not None) and args.record is None:
-        parser.error("--duration and --samples require --record SESSION")
+    if args.replay is not None and (args.poll_interval is not None or args.stale_after is not None):
+        parser.error("--replay uses recorded polling and stale timing; --poll-interval and --stale-after apply to live or demo sources")
+    if (args.duration is not None or args.samples is not None or args.max_size_mib is not None) and args.record is None:
+        parser.error("--duration, --samples and --max-size-mib require --record SESSION")
+    if args.max_size_mib is not None and args.max_size_mib > 1024**2:
+        parser.error("--max-size-mib must be between 1 and 1048576")
     if args.speed is not None and (args.replay is None or not 0.1 <= args.speed <= 100):
         parser.error("--speed requires --replay and must be between 0.1 and 100")
     if args.sensor and not (args.once or args.scan or args.record is not None or args.summary or args.export_csv is not None):

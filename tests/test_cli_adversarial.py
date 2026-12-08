@@ -82,6 +82,8 @@ class AdversarialSessionTests(unittest.TestCase):
             ["--demo", "--record", "new.jsonl", "--samples", "0"],
             ["--replay", "session.jsonl", "--speed", "100.01"],
             ["--replay", "session.jsonl", "--speed", "0.09"],
+            ["--replay", "session.jsonl", "--stale-after", "30"],
+            ["--replay", "session.jsonl", "--poll-interval", "1"],
             ["--doctor", "--sensor", "anything"], ["--summary", "--sensor", "anything"],
         )
         for arguments in arguments:

@@ -525,6 +525,46 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(store.snapshot()[1].state, "unavailable")
         self.assertIn("Replay failed", store.snapshot()[1].message)
 
+    def test_replay_exposes_original_file_provenance_and_size_stop(self):
+        with SessionWriter(self.path, "simulated-demo", 0.25, 20.0, max_bytes=2048,
+                           query="kind:temperature", keys=("00000001:0:00000002",)) as writer:
+            writer.snapshot(snapshot(), 0.0, 1_700_000_000.0, "demo", True)
+            writer.finish(0.0, "size")
+        store, runner = self.run_replay(100.0)
+        info = runner.info
+        self.assertTrue(info.complete)
+        self.assertEqual(info.end_reason, "size")
+        self.assertEqual(info.header.provider, "simulated-demo")
+        self.assertEqual(info.header.stale_after, 20.0)
+        self.assertEqual(info.header.capture_selection,
+                         {"query": "kind:temperature", "keys": ["00000001:0:00000002"]})
+        self.assertEqual(info.header.max_bytes, 2048)
+        self.assertEqual(store.stale_after, 20.0)
+
+    def test_replay_does_not_claim_completion_until_trailing_content_is_validated(self):
+        with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:
+            writer.snapshot(snapshot(), 0.0, 1_700_000_000.0, "connected", True)
+            writer.finish(0.0, "complete")
+        with self.path.open("a", encoding="ascii") as output:
+            output.write('{"type":"unexpected"}\n')
+        store, runner = self.run_replay(100.0)
+        self.assertFalse(runner.info.complete)
+        self.assertEqual(runner.info.end_reason, "invalid")
+        self.assertIsNotNone(runner.info.header)
+        self.assertEqual(store.source_status().state, "unavailable")
+
+    def test_stopped_and_incomplete_replays_keep_distinct_completion_metadata(self):
+        with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:
+            writer.snapshot(snapshot(), 10.0, 1_700_000_010.0, "connected", True)
+        _, stopped = self.run_replay(100.0, stopped=True)
+        self.assertIsNotNone(stopped.info.header)
+        self.assertIsNone(stopped.info.complete)
+        self.assertEqual(stopped.info.end_reason, "")
+        self.clock.value = 0.0
+        _, finished = self.run_replay(100.0)
+        self.assertFalse(finished.info.complete)
+        self.assertEqual(finished.info.end_reason, "incomplete")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -323,18 +323,19 @@ class TUIApp:
         self.status_deadline = time.monotonic() + seconds
 
     def _new_theme(self) -> None:
-        self.theme = make_theme(self.theme_name, self.theme_custom, self.colour_mode)
+        document = self.theme_working if self.theme_editing and self.theme_working is not None else self.theme_custom
+        self.theme = make_theme(self.theme_name, document, self.colour_mode)
         self.previous_frame = None
+
+    def _recorded_setting(self, key: str) -> bool:
+        return self.store.source_mode == "replay" and key in {"poll_interval", "stale_after"}
 
     def _open_settings(self) -> None:
         if self.overlay == "settings":
             return
-        if self.theme_editing:
-            self._message("Commit or cancel the palette preview before changing display settings")
-            return
         self.settings_draft = {
             "poll_interval": f"{self.config.get('poll_interval', 0.75):g}",
-            "stale_after": f"{self.config.get('stale_after', 5.0):g}",
+            "stale_after": f"{self.store.stale_after if self.store.source_mode == 'replay' else self.config.get('stale_after', 5.0):g}",
             "history_seconds": str(self.config.get("history_seconds", 900)),
             "colour_mode": self.colour_preference,
             "ascii": self.ascii_only,
@@ -350,6 +351,8 @@ class TUIApp:
         if self.settings_draft is None:
             return
         key = SETTINGS_FIELDS[self.settings_index][0]
+        if self._recorded_setting(key):
+            return
         value = self.settings_draft[key]
         if key in NUMERIC_SETTINGS:
             low, high, step = NUMERIC_SETTINGS[key]
@@ -374,6 +377,9 @@ class TUIApp:
             return
         values: dict[str, Any] = dict(self.settings_draft)
         for index, (key, label, _) in enumerate(SETTINGS_FIELDS):
+            if self._recorded_setting(key):
+                values.pop(key, None)
+                continue
             if key not in NUMERIC_SETTINGS:
                 continue
             low, high, _ = NUMERIC_SETTINGS[key]
@@ -397,10 +403,16 @@ class TUIApp:
             self._message(f"Could not update terminal mouse input: {exc}", 6)
             return
         self.config.update(values)
-        self.store.set_limits(values["history_seconds"], values["stale_after"])
-        set_interval = getattr(self.reader, "set_interval", None)
-        if set_interval is not None:
-            set_interval(values["poll_interval"])
+        if self.store.source_mode == "replay":
+            # The header may arrive while this dialog is open. Read and retain
+            # the active timeout under the same lock as the limits update.
+            with self.store.lock:
+                self.store.set_limits(values["history_seconds"], self.store.stale_after)
+        else:
+            self.store.set_limits(values["history_seconds"], values["stale_after"])
+            set_interval = getattr(self.reader, "set_interval", None)
+            if set_interval is not None:
+                set_interval(values["poll_interval"])
         self.colour_preference = values["colour_mode"]
         self.colour_mode = detect_colour_mode(self.colour_preference)
         self.ascii_only = values["ascii"]
@@ -1085,6 +1097,10 @@ class TUIApp:
 
     def _open_theme_editor(self) -> None:
         self.view = "theme"
+        if self.theme_editing and self.theme_working is not None:
+            self._new_theme_preview()
+            self._message("Palette preview resumed · Enter commits, Esc cancels")
+            return
         self.theme_before_edit = copy.deepcopy(self.theme_custom)
         if isinstance(self.theme_custom, dict) and self.theme_custom.get("theme") == self.theme_name:
             self.theme_working = copy.deepcopy(self.theme_custom)
@@ -1404,6 +1420,8 @@ class TUIApp:
             if self.settings_draft is None:
                 return
             key = SETTINGS_FIELDS[self.settings_index][0]
+            if self._recorded_setting(key):
+                return
             if key in NUMERIC_SETTINGS and all(char in "0123456789.+-eE" for char in value):
                 current = str(self.settings_draft[key]) if self.settings_editing else ""
                 self.settings_draft[key] = (current + value)[:24]
@@ -1456,7 +1474,7 @@ class TUIApp:
                 self.theme_colour_draft += value
         elif self.overlay == "watch_delete":
             return
-        elif self.theme_editing:
+        elif self.theme_editing and self.view == "theme":
             if value.lower() == "c":
                 self._dispatch("theme.cycle")
             elif value.lower() == "i":
@@ -1496,6 +1514,9 @@ class TUIApp:
         """Insert plain text only into a deliberately opened editing field."""
         if truncated:
             self._message("Paste exceeds 16,384 characters; no text was inserted", 5)
+            return
+        if self.overlay == "settings" and self._recorded_setting(SETTINGS_FIELDS[self.settings_index][0]):
+            self._message("Replay source timing comes from the recording")
             return
         value = _safe_text(text)
         if self.overlay in {"palette", "filter", "cards_edit"}:
@@ -1553,7 +1574,7 @@ class TUIApp:
                 self._adjust_setting(-1 if key == "left" else 1)
             elif key in {"backspace", "ctrl+a"} and self.settings_draft is not None:
                 field = SETTINGS_FIELDS[self.settings_index][0]
-                if field in NUMERIC_SETTINGS:
+                if field in NUMERIC_SETTINGS and not self._recorded_setting(field):
                     self.settings_draft[field] = "" if key == "ctrl+a" else str(self.settings_draft[field])[:-1]
                     self.settings_editing = True
             return
@@ -1708,7 +1729,7 @@ class TUIApp:
             elif key in {"left", "right"}:
                 self.watch_delete_index = min(max(0, self.watch_delete_index), max(0, len(self.config.get("watches", [])) - 1))
             return
-        if self.theme_editing:
+        if self.theme_editing and self.view == "theme":
             if key == "escape":
                 self._dispatch("theme.cancel")
             elif key == "enter":
@@ -1820,12 +1841,8 @@ class TUIApp:
                     continue
                 if self.view in {"recent", "cards"} and command.id.startswith(("layout.", "tile.")):
                     continue
-                editor_commands = {
-                    "theme.cycle", "theme.interpolation", "theme.anchor_prev", "theme.anchor_next",
-                    "theme.hue_down", "theme.hue_up", "theme.variation_down", "theme.variation_up",
-                    "theme.commit", "theme.cancel",
-                }
-                if command.id in editor_commands and not self.theme_editing:
+                if (command.id.startswith("theme.") and command.id not in {"theme.previous", "theme.next", "theme.editor"}
+                        and not (self.theme_editing and self.view == "theme")):
                     continue
                 self._dispatch(command.id)
                 return
@@ -2427,6 +2444,9 @@ class TUIApp:
         marker = f"  REPLAY · {self._replay_phase().upper()}" if self.store.source_mode == "replay" else "  SIMULATED DATA" if self.demo else "  HWiNFO SM2"
         if width >= 60 and self.store.source_mode == "live":
             marker = "  WINDOWS TERMINAL · HWiNFO SM2"
+        if self.theme_editing:
+            source = f"REPLAY {self._replay_phase().upper()}" if self.store.source_mode == "replay" else "DEMO" if self.demo else "SM2"
+            marker = f" {source} {'PALETTE PREVIEW' if width >= 76 else 'PREVIEW'}"
         title_x = 7
         canvas.put(title_x, 0, title, "accent.primary", "surface.base", True)
         canvas.put(title_x + len(title), 0, marker, "text.secondary", "surface.base")
@@ -2488,6 +2508,8 @@ class TUIApp:
             marker += " " + {"connecting": "WAIT", "stale": "STALE", "unavailable": "OFFLINE"}[status.state]
         elif self.store.source_mode == "live":
             marker += " LIVE"
+        if self.theme_editing:
+            marker += " PREVIEW"
         message_x = 7
         role = "status.error" if status.state == "unavailable" else "status.warning" if status.state in {"connecting", "stale"} else "accent.secondary"
         canvas.put(message_x, 0, marker, role, "surface.raised", True)
@@ -2509,6 +2531,9 @@ class TUIApp:
             role = "status.warning" if "could not" in footer.lower() or "error" in footer.lower() else "accent.primary"
         elif self.config_error:
             footer, role = self.config_error, "status.warning"
+        elif self.theme_editing:
+            prefix = "REPLAY · " if self.store.source_mode == "replay" else "DEMO · " if self.demo else ""
+            footer, role = prefix + "PALETTE PREVIEW · 5 Theme: Enter commits, Esc cancels", "accent.secondary"
         else:
             footer = f"REPLAY {self._replay_phase().upper()} · recorded values · watches disabled" if self.store.source_mode == "replay" else "Read-only HWiNFO reader" if not self.demo else "Synthetic demo values · never presented as hardware readings"
             role = "text.secondary"
@@ -4070,6 +4095,7 @@ class TUIApp:
             "Sensor labels are treated as plain text. ANSI escapes and terminal control characters from readings are stripped.",
             "History is bounded by the configured window and stays in memory for this session. Threshold watches/events persist locally.",
             "The LUTEXskin-inspired theme editor previews anchor edits; Enter commits, Escape restores the last committed palette.",
+            "Palette drafts stay visible while browsing other views or applying F3 display settings. Return to Theme to edit, commit, or cancel; other views keep their normal navigation keys.",
             "Demo mode is synthetic and explicitly marked; it is never used as a fallback for missing HWiNFO data.",
         ]
         canvas.put(2, 4, "↑↓ / PgUp/PgDn scroll · Home/End · wheel", "accent.secondary", "surface.base", max_width=width - 4)
@@ -4208,18 +4234,26 @@ class TUIApp:
             row_y = y + 2 + offset
             selected = index == self.settings_index
             background = "state.selected" if selected else "surface.raised"
+            recorded = self._recorded_setting(key)
             value = self.settings_draft[key]
             value_text = ("On" if value else "Off") if isinstance(value, bool) else str(value)
+            if recorded:
+                value_text = "Recorded" if key == "poll_interval" else f"{self.store.stale_after:g} s"
             value_width = min(14, max(7, box_width // 3))
             value_x = x + box_width - value_width - 10
             canvas.fill(x + 1, row_y, box_width - 2, " ", "text.primary", background)
             canvas.put(x + 2, row_y, label, "text.primary" if selected else "text.secondary", background, selected, max_width=max(1, value_x - x - 3))
-            canvas.put(value_x, row_y, value_text, "accent.primary", background, selected, max_width=value_width)
+            canvas.put(value_x, row_y, value_text, "text.disabled" if recorded else "accent.primary", background, selected, max_width=value_width)
             self._register(x + 1, row_y, box_width - 2, 1, "settings_field", index)
-            for delta, button_x, symbol in ((-1, x + box_width - 8, "[-]"), (1, x + box_width - 4, "[+]")):
-                canvas.put(button_x, row_y, symbol, "accent.secondary", background, True)
-                self._register(button_x, row_y, 3, 1, "settings_adjust", (index, delta))
+            if recorded:
+                canvas.put(x + box_width - 8, row_y, "fixed", "text.disabled", background)
+            else:
+                for delta, button_x, symbol in ((-1, x + box_width - 8, "[-]"), (1, x + box_width - 4, "[+]")):
+                    canvas.put(button_x, row_y, symbol, "accent.secondary", background, True)
+                    self._register(button_x, row_y, 3, 1, "settings_adjust", (index, delta))
         help_text = SETTINGS_FIELDS[self.settings_index][2]
+        if self._recorded_setting(SETTINGS_FIELDS[self.settings_index][0]):
+            help_text = "Replay keeps recorded timing"
         canvas.put(x + 2, y + box_height - 3, help_text, "text.disabled", "surface.raised", max_width=box_width - 4)
         for button_x, label, action in ((x + 2, "[Apply Enter]", "settings_save"), (x + box_width - 14, "[Cancel Esc]", "settings_cancel")):
             canvas.put(button_x, y + box_height - 2, label, "status.success" if action == "settings_save" else "status.warning", "surface.raised", True)
