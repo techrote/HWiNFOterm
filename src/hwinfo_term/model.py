@@ -64,6 +64,14 @@ class SourceStatus:
 
 
 class TelemetryStore:
+    """Current source state with optional bounded numeric history.
+
+    ``max_history_samples=0`` disables chart buffering for headless consumers.
+    Freshness, current metadata, observation clocks and interruption accounting
+    still behave identically. ``max_retired_records=0`` can also discard removed
+    metadata immediately when there are no pinned charts to preserve.
+    """
+
     def __init__(
         self,
         history_seconds: int = 900,
@@ -85,7 +93,7 @@ class TelemetryStore:
         self.records: dict[str, SensorRecord] = {}
         self.history_seconds = min(86_400, max(30, int(history_seconds)))
         self.stale_after = min(120.0, max(1.0, _finite_number(stale_after, "stale interval")))
-        self.max_history_samples = max(1, int(max_history_samples))
+        self.max_history_samples = max(0, int(max_history_samples))
         self.max_retired_records = max(0, int(max_retired_records))
         self.status = SourceStatus()
         self._last_readings: dict[str, Reading] | None = None
@@ -94,7 +102,7 @@ class TelemetryStore:
         self._history_clocks: dict[str, deque[float]] = {}
         self._history_runs: dict[str, deque[int]] = {}
         self._continuous_samples: dict[str, int] = {}
-        self._history_limit = MAX_HISTORY_PER_SENSOR
+        self._history_limit = min(MAX_HISTORY_PER_SENSOR, self.max_history_samples)
         self._next_expiry_clock = math.inf
         self._next_expiry_wall = math.inf
         self._active_keys: set[str] = set()
@@ -291,7 +299,7 @@ class TelemetryStore:
                     record.value = reading.value
                     record.observed_at = now
                     record.observed_monotonic = clock
-                    if record.value is not None:
+                    if record.value is not None and self._history_limit:
                         if not record.history:
                             self._schedule_expiry_locked(now, clock)
                         count = self._continuous_samples[key]

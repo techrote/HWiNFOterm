@@ -354,12 +354,12 @@ def main() -> int:
     parser.add_argument("--memory-readings", type=positive, default=1000)
     parser.add_argument("--memory-samples", type=positive, default=1900)
     parser.add_argument("--history-budget", type=int, default=model.DEFAULT_MAX_HISTORY_SAMPLES,
-                        help="candidate history sample budget for resource experiments (default: 250000)")
+                        help="candidate history sample budget for resource experiments; 0 disables charts (default: 250000)")
     parser.add_argument("--baseline-ref", help="trusted local Git revision to compare; e.g. b6b4ffc")
     parser.add_argument("--output", type=Path, help="also write the JSON report to this path")
     args = parser.parse_args()
-    if not 1 <= args.history_budget <= 2_000_000:
-        parser.error("history experiments are limited to 1–2000000 retained samples")
+    if not 0 <= args.history_budget <= 2_000_000:
+        parser.error("history experiments are limited to 0–2000000 retained samples")
     if max(args.counts + [args.memory_readings]) > 100_000:
         parser.error("catalogues are limited to 100000 readings")
     if args.memory_readings * args.memory_samples > 5_000_000:

@@ -124,6 +124,19 @@ To repeat one bounded experiment from a source checkout:
 python scripts/qualify_telemetry.py --phase memory --history-budget 500000 --output memory-budget.json
 ```
 
-The qualification script allows experimental budgets from 1 to 2,000,000
+The qualification script allows experimental budgets from 0 to 2,000,000
 samples and limits the total input workload. It does not change dashboard
 defaults or write configuration.
+
+## Consumers without charts
+
+An embedding or headless consumer that only needs source freshness and current
+values can construct `TelemetryStore(max_history_samples=0)`. This explicitly
+disables numeric chart buffering without changing accepted observations,
+current reading metadata, source age, stale/error transitions, interruption
+counts, or observer notifications. History queries return empty lists. The
+consumer can additionally use `max_retired_records=0` to discard removed reading
+metadata immediately when no pinned chart needs it.
+
+This mode does not change the ordinary dashboard's 250,000-sample default, and
+it does not suppress observations written separately to a recording file.
