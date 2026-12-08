@@ -1,12 +1,12 @@
 # Delivery qualification — 8 December 2026
 
-This note records a completed, reproducible checkpoint of the ongoing
-HWiNFOterm improvements. It does not claim that later commits inherit a passing
-result. The application remains Python 3.11+ with no runtime dependencies;
+This note records completed, reproducible checkpoints of the ongoing
+HWiNFOterm improvements. Each result applies to its stated source; later commits
+need their own qualification. The application remains Python 3.11+ with no runtime dependencies;
 portable archives contain the application and its offline guide, while Python
 and HWiNFO are supplied separately.
 
-## Qualified source and hosted results
+## Initial qualified source and hosted results
 
 [Quality run 47973174160](https://github.com/techrote/HWiNFOterm/actions/runs/47973174160)
 completed successfully on 8 December 2026. All jobs checked out the pull
@@ -110,6 +110,43 @@ interruptions, while the harness version used an outage period of 120 polls.
 Longer endurance runs and any later shortened injection periods must be cited
 with their own source/harness identities and results.
 
+## Later hosted checkpoint with injected outages
+
+[Quality run 47976194497](https://github.com/techrote/HWiNFOterm/actions/runs/47976194497)
+subsequently passed all five jobs at exact source
+[`9d7f9c526ccaa884c839267ad1d2f2a519a0a22c`](https://github.com/techrote/HWiNFOterm/commit/9d7f9c526ccaa884c839267ad1d2f2a519a0a22c),
+tree `3ea7f0b78ea414ce8501997d3980aa3d6fa770a4`. Both Windows versions ran
+423 tests with one POSIX skip; both Linux versions ran 423 tests with 19 Windows
+skips. Installed workflows, explicit Windows setup and the portable job passed.
+The [packaged application report](evidence/portable-qualification-9d7f9c5.json)
+again records native ConPTY restoration, all three launchers, complete
+capture/review/export operations and 16-module wheel parity. Both reports
+identify an unmodified checkout.
+
+The [Linux PTY report](evidence/pty-smoke-9d7f9c5.json) records an outage every
+40 polls and missing-value injection every 31 polls. It passed after 30.216
+seconds with 15 actions, two resizes, exit code 0 and terminal restoration.
+Its last telemetry checkpoint at 25.239 seconds contains 100 polls, 98 accepted
+samples, **two interruptions** and four watch events. Retained state stayed at
+97,664 history samples and 64 retired readings, within the configured bounds.
+The maximum observed resource sample was 50,952 KiB RSS with three file
+descriptors; the last telemetry checkpoint reported three threads. These are
+bounded synthetic observations at this checkpoint, not an unbounded leak test.
+
+The [portable artifact](https://github.com/techrote/HWiNFOterm/actions/runs/47976194497/artifacts/16129254200)
+and [terminal artifact](https://github.com/techrote/HWiNFOterm/actions/runs/47976194497/artifacts/16130311640)
+were downloaded and their wrapper hashes checked independently. The downloaded
+portable ZIP also passed isolated Linux launch, recording/review/export and
+wheel-parity verification.
+
+| Object | SHA-256 |
+| --- | --- |
+| GitHub portable artifact wrapper | `aa6dbfe71309cae9606bd89af8507f5e94f560ff02f7738452f9481eca4d3e81` |
+| `HWiNFOterm-0.2.0-9d7f9c526cca-portable.zip` | `8aa10e3d0ce0160db782ff7913ebb9f1deef59dee89f8a691b9b0717b0f433cb` |
+| `hwinfo-term.pyz` inside that archive | `35817f2f5de670912ba77bb01e286d93ccb2b7de652a52b1f978fb780544c41c` |
+| `hwinfo_term-0.2.0-py3-none-any.whl` | `38a61e8c85dd194dcf58fca103765172cdcfc0361a28f276fc989950e71706a8` |
+| GitHub terminal artifact wrapper | `6821aa8c8c7caf9ecd67a5329ac0e0be11726eff54d08ef145a1b64556efbe38` |
+
 ## Repeating the delivery checks
 
 From a clean source checkout on Windows:
@@ -132,7 +169,7 @@ packaged dashboard. Installed-wheel workflows are separately exercised by
 For the Linux terminal gate:
 
 ```console
-python scripts/soak_tui.py --seconds 30 --sensors 1000 --report dist/pty-smoke.json
+python scripts/soak_tui.py --seconds 30 --sensors 1000 --outage-every 40 --missing-every 31 --report dist/pty-smoke.json
 ```
 
 The complete [monitoring guide](monitoring-guide.md) explains user workflows;

@@ -49,7 +49,7 @@ def diagnostic_report(
                           errors=summary.errors, elapsed_seconds=summary.elapsed, complete=summary.complete,
                           final_source_state=summary.last_state, source_age_seconds=summary.source_age_seconds,
                           readings=len(summary.sensor_keys), end_reason=summary.reason,
-                          capture_selection={"query": summary.header.selection_query, "keys": list(summary.header.selection_keys)},
+                          capture_selection=summary.header.capture_selection,
                           recording_max_bytes=summary.header.max_bytes)
             add("source", "ok" if summary.fresh_samples else "warning", f"Recorded session: {summary.snapshots} snapshots ({summary.fresh_samples} fresh), {summary.errors} source errors; historical data")
             if not summary.complete:

@@ -323,14 +323,12 @@ class TUIApp:
         self.status_deadline = time.monotonic() + seconds
 
     def _new_theme(self) -> None:
-        self.theme = make_theme(self.theme_name, self.theme_custom, self.colour_mode)
+        document = self.theme_working if self.theme_editing and self.theme_working is not None else self.theme_custom
+        self.theme = make_theme(self.theme_name, document, self.colour_mode)
         self.previous_frame = None
 
     def _open_settings(self) -> None:
         if self.overlay == "settings":
-            return
-        if self.theme_editing:
-            self._message("Commit or cancel the palette preview before changing display settings")
             return
         self.settings_draft = {
             "poll_interval": f"{self.config.get('poll_interval', 0.75):g}",
@@ -1085,6 +1083,10 @@ class TUIApp:
 
     def _open_theme_editor(self) -> None:
         self.view = "theme"
+        if self.theme_editing and self.theme_working is not None:
+            self._new_theme_preview()
+            self._message("Palette preview resumed · Enter commits, Esc cancels")
+            return
         self.theme_before_edit = copy.deepcopy(self.theme_custom)
         if isinstance(self.theme_custom, dict) and self.theme_custom.get("theme") == self.theme_name:
             self.theme_working = copy.deepcopy(self.theme_custom)
@@ -1456,7 +1458,7 @@ class TUIApp:
                 self.theme_colour_draft += value
         elif self.overlay == "watch_delete":
             return
-        elif self.theme_editing:
+        elif self.theme_editing and self.view == "theme":
             if value.lower() == "c":
                 self._dispatch("theme.cycle")
             elif value.lower() == "i":
@@ -1708,7 +1710,7 @@ class TUIApp:
             elif key in {"left", "right"}:
                 self.watch_delete_index = min(max(0, self.watch_delete_index), max(0, len(self.config.get("watches", [])) - 1))
             return
-        if self.theme_editing:
+        if self.theme_editing and self.view == "theme":
             if key == "escape":
                 self._dispatch("theme.cancel")
             elif key == "enter":
@@ -1820,12 +1822,8 @@ class TUIApp:
                     continue
                 if self.view in {"recent", "cards"} and command.id.startswith(("layout.", "tile.")):
                     continue
-                editor_commands = {
-                    "theme.cycle", "theme.interpolation", "theme.anchor_prev", "theme.anchor_next",
-                    "theme.hue_down", "theme.hue_up", "theme.variation_down", "theme.variation_up",
-                    "theme.commit", "theme.cancel",
-                }
-                if command.id in editor_commands and not self.theme_editing:
+                if (command.id.startswith("theme.") and command.id not in {"theme.previous", "theme.next", "theme.editor"}
+                        and not (self.theme_editing and self.view == "theme")):
                     continue
                 self._dispatch(command.id)
                 return
@@ -2427,6 +2425,9 @@ class TUIApp:
         marker = f"  REPLAY · {self._replay_phase().upper()}" if self.store.source_mode == "replay" else "  SIMULATED DATA" if self.demo else "  HWiNFO SM2"
         if width >= 60 and self.store.source_mode == "live":
             marker = "  WINDOWS TERMINAL · HWiNFO SM2"
+        if self.theme_editing:
+            source = f"REPLAY {self._replay_phase().upper()}" if self.store.source_mode == "replay" else "DEMO" if self.demo else "SM2"
+            marker = f" {source} {'PALETTE PREVIEW' if width >= 76 else 'PREVIEW'}"
         title_x = 7
         canvas.put(title_x, 0, title, "accent.primary", "surface.base", True)
         canvas.put(title_x + len(title), 0, marker, "text.secondary", "surface.base")
@@ -2488,6 +2489,8 @@ class TUIApp:
             marker += " " + {"connecting": "WAIT", "stale": "STALE", "unavailable": "OFFLINE"}[status.state]
         elif self.store.source_mode == "live":
             marker += " LIVE"
+        if self.theme_editing:
+            marker += " PREVIEW"
         message_x = 7
         role = "status.error" if status.state == "unavailable" else "status.warning" if status.state in {"connecting", "stale"} else "accent.secondary"
         canvas.put(message_x, 0, marker, role, "surface.raised", True)
@@ -2509,6 +2512,9 @@ class TUIApp:
             role = "status.warning" if "could not" in footer.lower() or "error" in footer.lower() else "accent.primary"
         elif self.config_error:
             footer, role = self.config_error, "status.warning"
+        elif self.theme_editing:
+            prefix = "REPLAY · " if self.store.source_mode == "replay" else "DEMO · " if self.demo else ""
+            footer, role = prefix + "PALETTE PREVIEW · 5 Theme: Enter commits, Esc cancels", "accent.secondary"
         else:
             footer = f"REPLAY {self._replay_phase().upper()} · recorded values · watches disabled" if self.store.source_mode == "replay" else "Read-only HWiNFO reader" if not self.demo else "Synthetic demo values · never presented as hardware readings"
             role = "text.secondary"
@@ -4070,6 +4076,7 @@ class TUIApp:
             "Sensor labels are treated as plain text. ANSI escapes and terminal control characters from readings are stripped.",
             "History is bounded by the configured window and stays in memory for this session. Threshold watches/events persist locally.",
             "The LUTEXskin-inspired theme editor previews anchor edits; Enter commits, Escape restores the last committed palette.",
+            "Palette drafts stay visible while browsing other views or applying F3 display settings. Return to Theme to edit, commit, or cancel; other views keep their normal navigation keys.",
             "Demo mode is synthetic and explicitly marked; it is never used as a fallback for missing HWiNFO data.",
         ]
         canvas.put(2, 4, "↑↓ / PgUp/PgDn scroll · Home/End · wheel", "accent.secondary", "surface.base", max_width=width - 4)

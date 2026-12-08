@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "source_commit": "c68043e959b8368b8ad83fac3a8294a6e6897807",
+  "worktree_dirty": false,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "phases": {
+    "parser": {
+      "result": "pass",
+      "seed": 20261208,
+      "requested_cases": 50000,
+      "valid_layouts": 8,
+      "accepted_mutations": 25355,
+      "rejected_mutations": 24645,
+      "rejection_reasons": {
+        "invalid_mapping": 23756,
+        "unsupported_layout": 886,
+        "inactive": 3
+      },
+      "baseline_ref": "b6b4ffc",
+      "differential_cases_equal": 50000,
+      "failures": [],
+      "elapsed_seconds": 13.173
+    },
+    "concurrency": {
+      "result": "pass",
+      "seed": 20261208,
+      "operations": {
+        "interrupt": 1250,
+        "limits": 5000,
+        "display": 10000,
+        "ingest": 5000
+      },
+      "failures": [],
+      "threads_still_alive": [],
+      "retained_samples": 122,
+      "retired_records": 24,
+      "elapsed_seconds": 4.338
+    },
+    "benchmark": {
+      "result": "pass",
+      "baseline_ref": "b6b4ffc",
+      "fresh_reading_objects": true,
+      "samples_per_repeat": 40,
+      "repeats": 3,
+      "rows": [
+        {
+          "readings": 1000,
+          "implementation": "candidate",
+          "parse": {
+            "median_ms": 3.23531,
+            "p95_ms": 7.310754,
+            "observations": 120
+          },
+          "ingest": {
+            "median_ms": 1.049899,
+            "p95_ms": 5.372009,
+            "observations": 120
+          },
+          "frame_snapshot": {
+            "median_ms": 0.355289,
+            "p95_ms": 0.653173,
+            "observations": 360
+          },
+          "one_poll_five_frames_median_ms": 6.061654
+        },
+        {
+          "readings": 1000,
+          "implementation": "baseline",
+          "parse": {
+            "median_ms": 3.466833,
+            "p95_ms": 6.400245,
+            "observations": 120
+          },
+          "ingest": {
+            "median_ms": 0.352731,
+            "p95_ms": 1.1972,
+            "observations": 120
+          },
+          "frame_snapshot": {
+            "median_ms": 0.921161,
+            "p95_ms": 3.874167,
+            "observations": 360
+          },
+          "one_poll_five_frames_median_ms": 8.425369
+        },
+        {
+          "readings": 5000,
+          "implementation": "candidate",
+          "parse": {
+            "median_ms": 17.637473,
+            "p95_ms": 52.542223,
+            "observations": 120
+          },
+          "ingest": {
+            "median_ms": 8.927799,
+            "p95_ms": 29.545026,
+            "observations": 120
+          },
+          "frame_snapshot": {
+            "median_ms": 2.207084,
+            "p95_ms": 30.637332,
+            "observations": 360
+          },
+          "one_poll_five_frames_median_ms": 37.600692
+        },
+        {
+          "readings": 5000,
+          "implementation": "baseline",
+          "parse": {
+            "median_ms": 21.022805,
+            "p95_ms": 54.558614,
+            "observations": 120
+          },
+          "ingest": {
+            "median_ms": 3.41076,
+            "p95_ms": 13.990579,
+            "observations": 120
+          },
+          "frame_snapshot": {
+            "median_ms": 5.438729,
+            "p95_ms": 36.945901,
+            "observations": 360
+          },
+          "one_poll_five_frames_median_ms": 51.62721
+        },
+        {
+          "readings": 10000,
+          "implementation": "candidate",
+          "parse": {
+            "median_ms": 41.62802,
+            "p95_ms": 101.049872,
+            "observations": 120
+          },
+          "ingest": {
+            "median_ms": 22.261647,
+            "p95_ms": 53.925201,
+            "observations": 120
+          },
+          "frame_snapshot": {
+            "median_ms": 7.214604,
+            "p95_ms": 87.415923,
+            "observations": 360
+          },
+          "one_poll_five_frames_median_ms": 99.962687
+        },
+        {
+          "readings": 10000,
+          "implementation": "baseline",
+          "parse": {
+            "median_ms": 43.256422,
+            "p95_ms": 88.983711,
+            "observations": 120
+          },
+          "ingest": {
+            "median_ms": 9.038031,
+            "p95_ms": 32.872754,
+            "observations": 120
+          },
+          "frame_snapshot": {
+            "median_ms": 15.526122,
+            "p95_ms": 93.885142,
+            "observations": 360
+          },
+          "one_poll_five_frames_median_ms": 129.925063
+        }
+      ],
+      "limitations": "Synthetic fixtures on this host; timing includes Python allocation/GC and host contention. No universal speed threshold is asserted."
+    },
+    "memory": {
+      "result": "pass",
+      "readings": 1000,
+      "input_samples_per_reading": 1900,
+      "baseline_ref": "b6b4ffc",
+      "rows": [
+        {
+          "implementation": "candidate",
+          "retained_samples": 250000,
+          "current_bytes": 22870376,
+          "peak_bytes": 22896568,
+          "elapsed_seconds": 11.617,
+          "within_declared_budget": true
+        },
+        {
+          "implementation": "baseline",
+          "retained_samples": 1800000,
+          "current_bytes": 117126104,
+          "peak_bytes": 117159400,
+          "elapsed_seconds": 4.495,
+          "within_declared_budget": true
+        }
+      ],
+      "measurement": "tracemalloc Python allocations while filling history; shared immutable fixture Reading objects excluded"
+    }
+  },
+  "result": "pass"
+}

@@ -1,0 +1,99 @@
+# Qualification evidence and reproducible source inputs
+
+This index separates individual measured experiments from the current branch's
+continuous-integration result. Each report names the code and workload actually
+executed. A passing earlier checkpoint does not automatically qualify later edits.
+The [Quality workflow](https://github.com/techrote/HWiNFOterm/actions/workflows/quality.yml)
+tests each published pull-request head independently.
+
+## Evidence index
+
+| Area | Evidence | What was exercised |
+| --- | --- | --- |
+| Windows/Linux delivery | [Hosted delivery qualification](delivery-qualification-2026-12-08.md) | Python 3.11/3.14, real Windows mappings and mutexes, cross-process publication, Unicode and paste, terminal restoration, exact portable application and wheel parity |
+| Parser and concurrency | [Initial telemetry report](evidence/telemetry-initial-qualification-2026-12-08.json) | 50,000 parser mutations compared with the previous reliability candidate; 21,250 interleaved ingest, display, settings and interruption operations |
+| History capacity | [Retention analysis](telemetry-retention.md) and [budget measurements](evidence/telemetry-history-budgets-2026-12-08.json) | Fair per-reading allocation at several explicit total budgets; actual retained time spans and measured Python allocation tradeoffs |
+| Headless source tracking | [Allocation comparison](evidence/telemetry-history-disabled-2026-12-08.json) | 1,000 readings across 1,900 input polls; zero retained chart samples for recording, with current values and freshness preserved |
+| Large catalog changes | [Churn report](evidence/telemetry-catalogue-churn-2026-12-08.json) | 1,000/5,000/10,000 active readings, 48,000 pooled identities and 2,366,000 reading updates through replacement, missing values, failures, clock changes and expiry |
+| Replay/source semantics | [Independent event-prefix oracle](session-semantics-qualification.md) | 514 traces, 50,936 playback updates and 201,536 per-reading history comparisons, including nonfresh reads, recovery, gaps and final state |
+| Session statistics | [Independent statistics report](qualification/session-statistics-2026-12-08.json) | 1,000 cases, 60,184 events and 11,997 series; exact count/extrema/coverage checks and a largest observed mean difference of about 3.41×10⁻¹³ |
+| Redraw cost | [Reproducible terminal comparison](redraw-performance.md) | Identical 1,000-reading terminal workloads at two public checkpoints, including equal provider update/notification counts and restored terminal state |
+| Real-time terminal endurance | [Completed 30-minute run](evidence/pty-soak-1800s-758debe.json) | 882 input actions, 106 resizes and injected source outages; approximately 64.4 MiB peak RSS, three open descriptors and successful exit/restoration |
+
+The parser report found 25,355 accepted and 24,645 rejected mutations, with no
+unexpected exception or result difference from the declared baseline. Its
+timing experiment improved the median combined poll/display fixture at all
+three tested catalog sizes, while ingestion itself became more expensive and
+some tail latencies were noisy. It supports the measured workload, not a
+universal speed claim.
+
+The redraw comparison reduced measured CPU time by 88.3% for its frozen source
+and 81.8% for its active source. These are short, synthetic POSIX checkpoint
+comparisons with the limitations documented alongside the raw reports.
+Allocation-tracing results measure retained Python allocations, not whole-process
+RSS; simulated replay time is not a substitute for real elapsed endurance time.
+
+## Exact source snapshots
+
+Some experiments were run in local integration or specialist worktrees before
+publication. Their original commit identities remain in the reports. To make
+those inputs available from a fresh clone, the
+[qualification checkpoint branch](https://github.com/techrote/HWiNFOterm/tree/qualification/checkpoints-20261208)
+archives an identical complete Git tree for each measured source. The published
+commit IDs differ because publication used the GitHub API. Every tree equality
+was checked before the archive branch was created.
+
+The complete machine-readable mapping is
+[source-checkpoints.json](evidence/source-checkpoints.json).
+
+| Experiment | Original measured commit | Public source snapshot |
+| --- | --- | --- |
+| 30-minute terminal run | `758debee2948` | [`fa334ad896d6`](https://github.com/techrote/HWiNFOterm/commit/fa334ad896d6185015b281a32cbb7d1683e7bc4b) |
+| Parser, concurrency and initial retention | `c68043e959b8` | [`ca7e64ea10d2`](https://github.com/techrote/HWiNFOterm/commit/ca7e64ea10d2f520f46ca6b07368638f15cc261b) |
+| Independent session statistics | `fa8d6ea6758d` | [`daf9bcaf1b16`](https://github.com/techrote/HWiNFOterm/commit/daf9bcaf1b16a513627dbf0f1d22f676783d79d4) |
+| History budgets | `9b523614d7f2` | [`af0f43c695d3`](https://github.com/techrote/HWiNFOterm/commit/af0f43c695d3abb4224978af25e9b283b105879d) |
+| Replay and summary semantics | `37383f0d5da4` | [`c9639121f818`](https://github.com/techrote/HWiNFOterm/commit/c9639121f818460dee6865ed9320b608bb6be171) |
+| History-disabled tracking | `1c784c753371` | [`0693a27180c3`](https://github.com/techrote/HWiNFOterm/commit/0693a27180c3aa17b712dc389947b03a78d20c5c) |
+| Large-catalogue churn | `cbe9fbbd8a2b` | [`d7df3274413a`](https://github.com/techrote/HWiNFOterm/commit/d7df3274413a0dcb6b3ab52e29204a1dc31aee4d) |
+| Recording limits and later terminal source | `cef44ed8176a` | [`9c99c9117721`](https://github.com/techrote/HWiNFOterm/commit/9c99c91177211b88ee06cb080683dab07c4d0535) |
+
+For example, to repeat the archived semantics campaign in an isolated checkout:
+
+```console
+git fetch origin qualification/checkpoints-20261208
+git worktree add --detach ../HWiNFOterm-semantics c9639121f818460dee6865ed9320b608bb6be171
+cd ../HWiNFOterm-semantics
+python scripts/qualify_session_semantics.py --cases 500 --ticks 100 --seed 20261208 --output session-semantics.json
+```
+
+The reproduction report will name the public commit. Its application tree is
+identical to the local input recorded in the original report. The source branch
+is an archive of experiment inputs; normal development continues on the
+monitoring-workbench branch.
+
+## Interrupted attempts
+
+Two longer terminal attempts did not complete and are retained as interrupted
+evidence, without a passing result:
+
+- [The first attempt](evidence/pty-soak-interrupted-9603069.json) stopped after
+  its last completed 811-second report when the shared workspace volume ran out
+  of space during the next report write. Its controller terminated the worker
+  during cleanup; final terminal restoration was not verified.
+- [The next attempt](evidence/pty-soak-interrupted-acdd742.json) lost its managed
+  execution session after the last 600-second report. The last application
+  checkpoint had no reported failure, but the exit cause and terminal restoration
+  were not captured.
+
+Neither attempt is counted as completed endurance qualification. A later run
+uses a separate temporary reporting volume and explicit execution-session
+heartbeat checks; its result is added only after a verified completion.
+
+## Acceptance boundary
+
+The native fixtures use real Windows kernel objects and real pseudoconsole
+processes with synthetic payloads. They establish the tested reader/input/
+packaging behavior without installing HWiNFO. Final comparison with an owner's
+actual HWiNFO Sensors window and Windows Terminal setup remains a separate
+acceptance step. The application never turns on Shared Memory Support, changes
+HWiNFO licensing, or substitutes demo data for an unavailable live source.

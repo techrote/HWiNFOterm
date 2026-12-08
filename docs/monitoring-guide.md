@@ -151,15 +151,22 @@ Recording is a noninteractive command and can run beside your normal dashboard. 
 
 # Capture only selected stable keys
 .\Start-HWiNFOterm.cmd --demo --record .\captures\temperatures.jsonl --samples 10 --sensor demo:cpu_temp --sensor demo:gpu_temp
+
+# Keep a longer temperature capture within a 256 MiB file budget
+.\Start-HWiNFOterm.cmd --record .\captures\overnight.jsonl --duration 28800 --max-size-mib 256 --filter "kind:temperature"
 ```
 
 Destination files are created exclusively: an existing recording is never overwritten. Parent folders are created as needed. Relative paths are resolved against the directory you launch from, even when the Windows launcher lives elsewhere. Each complete record is flushed as it is written.
 
-`--samples` counts polling attempts, including source errors. `--duration` uses elapsed time and may stop sooner; when both are present, the first reached limit wins. With neither bound, recording continues until `Ctrl+C`. Slow provider calls skip missed deadlines rather than accumulating a burst of catch-up reads. If the source goes away, the recording retains explicit outage events and continues trying.
+`--samples` counts polling attempts, including source errors. `--duration` bounds elapsed time, and `--max-size-mib` bounds the file size in whole MiB (1 MiB = 1,048,576 bytes). These limits can be combined; the first reached limit stops the capture. Size accepts an integer from 1 through 1,048,576 MiB and is unlimited by default. With no bounds, recording continues until `Ctrl+C`. Slow provider calls skip missed deadlines rather than accumulating a burst of catch-up reads. If the source goes away, the recording retains explicit outage events and continues trying.
+
+A size-limited recording writes complete records and reserves room for a valid end marker. If the next observation or outage record cannot fit, it is omitted and the summary reports `end_reason: "size"`. The budget is an upper bound: the file can finish below it because the next complete record would need more space. The recorded timeline ends at the last included event, so an omitted observation cannot extend the final value's statistical coverage. The capture's console report distinguishes recorded duration from actual polling time when the latter is longer.
 
 Progress and the final count go to stderr. A bounded capture exits `0` when at least one snapshot was saved, or `2` if it obtained none. `Ctrl+C` writes a clean end marker and returns `130`. A valid recording prefix without an end marker can still be inspected, but it is reported as incomplete. A malformed or truncated JSON line is an error, rather than being silently discarded.
 
-Session files grow with every observation. Select the needed readings and a suitable polling interval for a long run. The in-memory chart limits do not limit the duration of a recording on disk.
+New recordings preserve the capture's filter query, selected stable keys and optional byte budget in the header. Summaries and replay diagnostics expose these as `capture_selection` and `recording_max_bytes`. An empty query/key list explicitly means the capture used no selection filter. Older files without selection metadata report `capture_selection: null`, because their original selection is unknown. Applying a new filter during review does not change that original capture metadata.
+
+Session files grow with every observation. Select the needed readings, a suitable polling interval and a file budget for a long run. The in-memory chart limits do not limit the duration of a recording on disk.
 
 ## Review and export the session
 
@@ -182,6 +189,8 @@ Session files grow with every observation. Select the needed readings and a suit
 ```
 
 Replay speed accepts `0.1` through `100`; the default is `1`. It changes playback pacing while history, source age and rolling averages use the recording's elapsed timeline. Playback remains explicitly historical, and the final retained chart window stays available when the recording ends. The final source state is preserved: a cached successful reading does not erase an outage later in the recording. A one-shot replay includes `historical`, `recording_complete`, `source_state` and any final `source_error` alongside the last successful snapshot.
+
+The recording's polling interval and stale threshold are authoritative during review. `--poll-interval` and `--stale-after` cannot be combined with `--replay`; use `--speed` or the Source playback controls to change playback rate while preserving the recorded timing and quality rules.
 
 Press `F4` in any view to pause or resume replay. Pausing freezes the recorded cursor, chart time and source ages while you inspect the workspace. On Source (`6`), the `[-]` and `[+]` buttons change playback speed, and **Restart** returns to the beginning with a fresh recorded-data store while keeping the current layout and assignments. The command palette exposes the same actions. The display identifies **PAUSED** and **ENDED** even with the header hidden; a completed replay needs Restart to play again. Watches remain disabled throughout replay.
 
@@ -207,7 +216,7 @@ The 1-minute and 5-minute readouts are elapsed-time-weighted averages: each obse
 
 ## Validate a portable evaluator
 
-The CI artifact contains a portable ZIP, an outer ZIP checksum, a manifest, a wheel and a qualification report. `manifest.json` inside the ZIP identifies the exact source commit/tree and the SHA-256 hash and length of every included module and payload file. Development builds disclose a modified or unknown checkout; hosted evaluator builds require a clean checkout.
+The CI artifact contains a portable ZIP, an outer ZIP checksum, a manifest, a wheel and a qualification report. `manifest.json` inside the ZIP identifies the exact source commit/tree and the SHA-256 hash and length of every included module and payload file. Development builds disclose a modified or unknown checkout; hosted evaluator builds require a clean checkout. Clean builds compare the complete Python module inventory and normalized build inputs with that commit, so ignored additions and edits or removals hidden by Git index hints cannot claim clean provenance.
 
 The extracted application includes this guide as `MONITORING-GUIDE.md`, so command examples and source-quality explanations remain available offline. To build and independently exercise an artifact from a source checkout:
 
@@ -218,7 +227,7 @@ py -3 scripts/verify_portable.py $archive --report dist/portable-qualification.j
 Get-FileHash $archive -Algorithm SHA256
 ```
 
-Qualification checks the module and payload hashes, package version, isolated launch, diagnostics, a real synthetic recording, summary, historical one-shot read and CSV export. On Windows it also runs the `.cmd` launcher from an extracted path with spaces and shell punctuation. The extracted zipapp then runs the actual dashboard, Cards, resize and dialog exit through a native ConPTY; its report confirms terminal-mode restoration and checks that every loaded application module, including the Windows input backend, came from that exact zipapp. CI passes `--wheel <wheel-file>` to compare every wheel application module with the portable manifest and check the package version, Python requirement, lack of runtime dependencies and console entry point; its report records the wheel's SHA-256.
+Qualification checks the module and payload hashes, package version, isolated launch, diagnostics, a real synthetic recording, summary, historical one-shot read and CSV export. The capture combines a query, exact keys and a byte budget, then verifies the selected rows and retained metadata through summary and diagnostics. On Windows it also runs the `.cmd` launcher from an extracted path with spaces and shell punctuation. The extracted zipapp then runs the actual dashboard, Cards, resize and dialog exit through a native ConPTY; its report confirms terminal-mode restoration and checks that every loaded application module, including the Windows input backend, came from that exact zipapp. CI passes `--wheel <wheel-file>` to compare every wheel application module with the portable manifest and check the package version, Python requirement, lack of runtime dependencies and console entry point; its report records the wheel's SHA-256.
 
 The installed wheel is separately exercised outside the source checkout, so local source cannot hide a missing packaged module. Native ConPTY input tests cover accented text, CJK text, a non-BMP symbol, arrows and bracketed-paste framing. One Linux matrix job runs a 30-second, 1,000-sensor real PTY session with resize and cleanup checks and retains its JSON report. Consult the exact run's results for the disposition of each check.
 

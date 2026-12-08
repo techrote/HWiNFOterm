@@ -176,7 +176,9 @@ def _record(args: argparse.Namespace) -> int:
         _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
         return 2
     _print(f"Saved {result.snapshots} snapshots ({result.fresh_samples} fresh), {result.errors} source errors, "
-          f"{result.elapsed:.2f}s, {result.bytes_written:,} bytes; stopped by {result.reason}.", file=sys.stderr)
+          f"{result.recorded_elapsed:.2f}s recorded, {result.bytes_written:,} bytes; stopped by {result.reason}.", file=sys.stderr)
+    if result.reason == "size" and result.elapsed > result.recorded_elapsed:
+        _print(f"Capture ran for {result.elapsed:.2f}s; the next observation did not fit and is not included.", file=sys.stderr)
     if result.reason == "interrupted":
         return 130
     return 0 if result.snapshots else 2
@@ -197,7 +199,7 @@ def _summary(args: argparse.Namespace) -> int:
         "end_reason": summary.reason, "final_source_state": summary.last_state,
         "final_source_error": summary.last_error or None,
         "source_age_seconds": summary.source_age_seconds,
-        "capture_selection": {"query": summary.header.selection_query, "keys": list(summary.header.selection_keys)},
+        "capture_selection": summary.header.capture_selection,
         "recording_max_bytes": summary.header.max_bytes,
         "statistics": summary.statistics,
         "statistics_method": "Fresh observations; held-value time mean over covered intervals only. Outages, missing readings and stale tails are excluded. Unit/kind changes are separate series.",
@@ -208,8 +210,12 @@ def _summary(args: argparse.Namespace) -> int:
         _print(f"HWiNFOterm recorded session · {summary.header.provider} · historical data")
         _print(f"Duration: {summary.elapsed:.2f}s | Snapshots: {summary.snapshots} ({summary.fresh_samples} fresh) | Source errors: {summary.errors}")
         _print(f"Readings: {len(summary.sensor_keys)} | Final source: {summary.last_state} | End: {summary.reason}")
-        if summary.header.selection_query or summary.header.selection_keys:
+        if not summary.header.selection_known:
+            _print("Capture selection: unknown (not recorded by this file)")
+        elif summary.header.selection_query or summary.header.selection_keys:
             _print(f"Capture selection: {_safe_text(summary.header.selection_query) or '(no text filter)'} | {len(summary.header.selection_keys)} exact keys")
+        else:
+            _print("Capture selection: all readings")
         if summary.header.max_bytes is not None:
             _print(f"Recording size budget: {summary.header.max_bytes:,} bytes")
         if summary.last_error:
@@ -250,6 +256,8 @@ def _main(argv: list[str] | None = None) -> int:
         parser.error("--summary and --export-csv require --replay SESSION")
     if args.record is not None and args.replay is not None:
         parser.error("--record cannot be combined with --replay")
+    if args.replay is not None and (args.poll_interval is not None or args.stale_after is not None):
+        parser.error("--replay uses recorded polling and stale timing; --poll-interval and --stale-after apply to live or demo sources")
     if (args.duration is not None or args.samples is not None or args.max_size_mib is not None) and args.record is None:
         parser.error("--duration, --samples and --max-size-mib require --record SESSION")
     if args.max_size_mib is not None and args.max_size_mib > 1024**2:

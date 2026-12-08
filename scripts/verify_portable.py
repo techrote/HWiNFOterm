@@ -108,9 +108,13 @@ def exercise_session_commands(command: list[str], cwd: Path) -> list[str]:
         raise ValueError("Packaged diagnostics did not identify explicit synthetic mode")
     if state.exists():
         raise ValueError("Read-only diagnostics unexpectedly created the state directory")
-    recording = "recorded demo session.jsonl"
-    csv_name = "recorded demo session.csv"
-    _run_cli(command, ["--demo", "--record", recording, "--samples", "3", "--poll-interval", "0.25", "--state-dir", str(state)], cwd)
+    recording = "recorded demo session à温度🔥.jsonl"
+    csv_name = "recorded demo session à温度🔥.csv"
+    selection = {"query": "sensor:CPU kind:temperature", "keys": ["demo:cpu_temp", "demo:gpu_temp"]}
+    _run_cli(command, ["--demo", "--record", recording, "--samples", "3", "--poll-interval", "0.25",
+                      "--max-size-mib", "1", "--filter", selection["query"],
+                      "--sensor", selection["keys"][0], "--sensor", selection["keys"][1],
+                      "--state-dir", str(state)], cwd)
     if not (cwd / recording).is_file():
         raise ValueError("Packaged recording did not honor the caller's relative path")
     summary = _json_cli(command, ["--replay", recording, "--summary", "--json"], cwd)
@@ -118,10 +122,18 @@ def exercise_session_commands(command: list[str], cwd: Path) -> list[str]:
             or summary.get("fresh_samples") != 3 or summary.get("complete") is not True
             or summary.get("source_errors") != 0 or summary.get("end_reason") != "samples"):
         raise ValueError("Packaged session summary does not match the three captured demo samples")
+    diagnostic = _json_cli(command, ["--replay", recording, "--doctor", "--json", "--state-dir", str(state)], cwd)
+    for document in (summary, diagnostic.get("source", {})):
+        if document.get("capture_selection") != selection or document.get("recording_max_bytes") != 1024**2:
+            raise ValueError("Packaged recording lost its original selection or file-size budget")
+    if summary.get("distinct_readings") != 1 or (cwd / recording).stat().st_size > 1024**2:
+        raise ValueError("Packaged capture did not apply the intersected selection or size budget")
     replay = _json_cli(command, ["--replay", recording, "--once", "--json"], cwd)
     if (replay.get("historical") is not True or replay.get("recording_complete") is not True
             or replay.get("provider") != "simulated-demo"):
         raise ValueError("Packaged replay lost historical or synthetic provenance")
+    if {reading["key"] for reading in replay.get("readings", [])} != {"demo:cpu_temp"}:
+        raise ValueError("Packaged capture ignored the shared query or exact-key selection")
     _run_cli(command, ["--replay", recording, "--export-csv", csv_name], cwd)
     with (cwd / csv_name).open(encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.DictReader(handle))
@@ -129,7 +141,7 @@ def exercise_session_commands(command: list[str], cwd: Path) -> list[str]:
         raise ValueError("Packaged CSV export lost recorded rows")
     if any(row["provider"] != "simulated-demo" for row in rows):
         raise ValueError("Packaged CSV lost synthetic source provenance")
-    return ["read_only_diagnostics", "demo_capture", "session_summary", "historical_snapshot", "csv_export"]
+    return ["read_only_diagnostics", "demo_capture", "capture_selection_and_budget", "session_summary", "historical_snapshot", "csv_export"]
 
 
 def verify(path: Path, *, wheel: Path | None = None) -> dict[str, object]:
@@ -161,7 +173,7 @@ def verify(path: Path, *, wheel: Path | None = None) -> dict[str, object]:
     native_console = None
     with tempfile.TemporaryDirectory(prefix="HWiNFOterm qualification ") as temporary:
         root = Path(temporary)
-        package = root / "Extracted app & spaces !"
+        package = root / "Extracted app & spaces ! à温度🔥"
         package.mkdir()
         for name, data in files.items():
             (package / name).write_bytes(data)

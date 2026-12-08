@@ -77,8 +77,8 @@ hwinfo-term --ascii --no-mouse
 # Diagnose source, settings and terminal without writing configuration
 hwinfo-term --doctor --json
 
-# Record five minutes of live observations, including source errors
-hwinfo-term --record captures/session.jsonl --duration 300
+# Record up to five minutes of live observations, including source errors
+hwinfo-term --record captures/session.jsonl --duration 300 --max-size-mib 256
 
 # Validate and summarize a recording, then play it at four times normal speed
 hwinfo-term --replay captures/session.jsonl --summary --json
@@ -90,7 +90,7 @@ hwinfo-term --replay captures/session.jsonl --export-csv captures/session.csv
 
 The scan and one-shot modes can run without an interactive terminal. They still require HWiNFO's shared-memory mapping unless `--demo` is supplied.
 
-Recording, diagnostics, session summaries and CSV export also run without an interactive terminal. `--replay` reads a file without contacting HWiNFO. Recording and export refuse to replace existing files; `--samples` bounds polling attempts including failures, and `--duration` bounds elapsed recording time. See the [monitoring and session guide](docs/monitoring-guide.md) for practical workflows, source-quality semantics, filter examples and exit codes.
+Recording, diagnostics, session summaries and CSV export also run without an interactive terminal. `--replay` reads a file without contacting HWiNFO. Recording and export refuse to replace existing files; `--samples` bounds polling attempts including failures, `--duration` bounds elapsed recording time, and `--max-size-mib` sets an optional file-size upper bound. A size-limited capture stops before the next complete record would exceed that budget, keeps a valid end marker and can therefore finish below the limit. New recordings preserve the original filter/key selection for later summary and diagnostics. See the [monitoring and session guide](docs/monitoring-guide.md) for practical workflows, source-quality semantics, filter examples and exit codes.
 
 ## Development checks
 
@@ -116,7 +116,7 @@ $archive = (Get-ChildItem dist/*-portable.zip).FullName
 py -3 scripts/verify_portable.py $archive --report dist/portable-qualification.json
 ```
 
-Omit `--require-clean` for a local development build; its manifest and filename mark uncommitted source explicitly. Build outputs go to `dist/`. Repeated builds of identical source and Git identity produce byte-identical ZIPs, with fixed timestamps, deterministic member order and no compression-library dependency. Local settings, recordings, tests and bytecode are excluded from the application bundle.
+Omit `--require-clean` for a local development build; its manifest and filename mark uncommitted source explicitly. Clean builds verify the complete module inventory and normalized archive inputs against the selected commit, including changes that Git status can hide. Build outputs go to `dist/`. Repeated builds of identical source and Git identity produce byte-identical ZIPs, with fixed timestamps, deterministic member order and no compression-library dependency. Local settings, recordings, tests and bytecode are excluded from the application bundle.
 
 ## Controls
 

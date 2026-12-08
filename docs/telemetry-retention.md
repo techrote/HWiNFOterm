@@ -90,6 +90,11 @@ were the deciding bound. All four runs used commit
 `9b523614d7f2eb65cadbe3d4a856123cd615582a` with a clean worktree. The complete
 machine-readable results are in
 [the experiment report](evidence/telemetry-history-budgets-2026-12-08.json).
+The identical complete source tree is publicly available at
+[checkpoint af0f43c](https://github.com/techrote/HWiNFOterm/commit/af0f43c695d3abb4224978af25e9b283b105879d).
+Original measured commit identities remain in the reports; the
+[checkpoint mapping](evidence/source-checkpoints.json) verifies their public
+counterparts by full Git tree identity.
 
 | Configured total budget | Samples actually retained | Traced retained allocations | Span at 0.75 seconds per fresh sample, before an age limit |
 | ---: | ---: | ---: | ---: |
@@ -124,6 +129,11 @@ To repeat one bounded experiment from a source checkout:
 python scripts/qualify_telemetry.py --phase memory --history-budget 500000 --output memory-budget.json
 ```
 
+For the original measured implementation, use a clean checkout of the public
+checkpoint above. The [qualification guide](qualification.md) explains how to
+fetch the `qualification/checkpoints-20261208` branch and reproduce exact source
+trees without relying on local-only commit identifiers.
+
 The qualification script allows experimental budgets from 0 to 2,000,000
 samples and limits the total input workload. It does not change dashboard
 defaults or write configuration.
@@ -156,6 +166,14 @@ at `37383f0d5da4e1616bab787d3014e65b8aed865d` retained 250,000 samples and
 as the budget experiment. The report's timings include allocation tracing;
 they do not measure recording throughput, disk I/O, native provider performance,
 or whole-process memory.
+Public [candidate checkpoint 0693a27](https://github.com/techrote/HWiNFOterm/commit/0693a27180c3aa17b712dc389947b03a78d20c5c)
+and [baseline checkpoint c963912](https://github.com/techrote/HWiNFOterm/commit/c9639121f818460dee6865ed9320b608bb6be171)
+preserve the two measured source trees. In a clean candidate checkout with the
+qualification branch fetched, the equivalent command is:
+
+```console
+python scripts/qualify_telemetry.py --phase memory --history-budget 0 --baseline-ref c9639121f818460dee6865ed9320b608bb6be171 --output history-disabled.json
+```
 
 ## Catalogue churn qualification
 
@@ -167,6 +185,8 @@ The campaign also introduced missing values, source failures, stale gaps,
 retention-setting changes, and one backwards wall-clock correction. A final
 31-second stall under a 30-second age limit expired history and removed metadata
 before a fresh observation recovered current values.
+The same full tree is published as
+[checkpoint d7df327](https://github.com/techrote/HWiNFOterm/commit/d7df3274413a0dcb6b3ab52e29204a1dc31aee4d).
 
 | Active readings | Identity pool | Maximum retained records | Maximum retained samples | Removed records after final expiry |
 | ---: | ---: | ---: | ---: | ---: |

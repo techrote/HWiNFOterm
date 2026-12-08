@@ -5,11 +5,12 @@ import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from hwinfo_term.cli import main
-from hwinfo_term.hwinfo import SharedMemoryError
+from hwinfo_term.hwinfo import Reading, SharedMemoryError, Snapshot
 from hwinfo_term.model import demo_snapshot
 from hwinfo_term.sessions import MAX_RECORDING_BYTES, SessionError, SessionReader, SessionWriter, capture_session, inspect_session
 
@@ -70,8 +71,87 @@ class RecordingLimitTests(unittest.TestCase):
                 path = self.directory / f"{reason}.jsonl"
                 result = capture_session(path, self.read, interval=0.25, max_bytes=16_384, **options)
                 self.assertEqual(result.reason, reason)
+                self.assertEqual(result.recorded_elapsed, result.elapsed)
                 self.assertEqual(inspect_session(path).reason, reason)
                 self.assertNotIn("limit", json.loads(path.read_bytes().splitlines()[-1]))
+
+    def test_size_stop_does_not_extend_coverage_through_a_discarded_observation(self):
+        reading = Reading("cpu", 1, 0, 1, "CPU", "Temperature", "C", "temperature", 70.0, 50.0, 90.0, 65.0)
+        for omitted in (Snapshot(2, {"cpu": replace(reading, value=None)}), Snapshot(2, {"cpu": reading}), SharedMemoryError("offline " * 500)):
+            with self.subTest(omitted=type(omitted).__name__):
+                self.elapsed = 0.0
+                path = self.directory / f"prefix-{len(list(self.directory.iterdir()))}.jsonl"
+                observations = iter((Snapshot(1, {"cpu": reading}), omitted))
+
+                def read():
+                    self.advance(1.0)
+                    result = next(observations)
+                    if isinstance(result, Exception):
+                        raise result
+                    return result
+
+                result = capture_session(path, read, interval=0.25, max_bytes=1024)
+                summary = inspect_session(path, include_statistics=True)
+                self.assertEqual((result.attempts, result.snapshots, result.reason), (2, 1, "size"))
+                self.assertEqual(result.recorded_elapsed, 1.0)
+                self.assertEqual(summary.elapsed, 1.0)
+                self.assertGreater(result.elapsed, summary.elapsed)
+                self.assertEqual(summary.statistics[0]["covered_seconds"], 0.0)
+                self.assertEqual(summary.statistics[0]["samples"], 1)
+                self.assertEqual(summary.source_age_seconds, 0.0)
+
+    def test_first_observation_too_large_leaves_a_zero_duration_completed_prefix(self):
+        def read():
+            self.advance(2.0)
+            return self.read()
+
+        result = capture_session(self.path, read, interval=0.25, max_bytes=1024)
+        summary = inspect_session(self.path, include_statistics=True)
+        self.assertEqual((result.elapsed, result.recorded_elapsed), (2.0, 0.0))
+        self.assertEqual((summary.snapshots, summary.elapsed, summary.reason), (0, 0.0, "size"))
+        self.assertTrue(summary.complete)
+        self.assertEqual(summary.statistics, [])
+
+    def test_file_budget_stops_cleanly_before_an_oversized_record_is_serialized_to_disk(self):
+        # A file budget smaller than the reader's per-line limit still takes
+        # precedence when the next observation exceeds both limits.
+        with patch("hwinfo_term.sessions.MAX_LINE_BYTES", 1024):
+            result = capture_session(self.path, self.read, max_bytes=1024)
+            summary = inspect_session(self.path)
+        self.assertEqual(result.reason, "size")
+        self.assertTrue(summary.complete)
+        self.assertEqual(summary.snapshots, 0)
+
+    def test_invalid_capture_timing_is_rejected_before_creating_a_file_or_reading(self):
+        cases = ({"stale_after": value} for value in (0.1, 121, True, float("nan"), "5", None))
+        for options in cases:
+            with self.subTest(options=options):
+                read = Mock()
+                with self.assertRaises(SessionError):
+                    capture_session(self.path, read, samples=1, **options)
+                read.assert_not_called()
+                self.assertFalse(self.path.exists())
+
+    def test_writer_metadata_always_satisfies_its_readers_timing_and_date_contract(self):
+        path = self.directory / "new-directory" / "capture.jsonl"
+        invalid = (
+            {"poll_interval": 0.1}, {"poll_interval": 6}, {"poll_interval": True},
+            {"stale_after": 0.5}, {"stale_after": 121}, {"stale_after": float("nan")},
+            {"created_at": 1e300}, {"created_at": False}, {"created_at": "today"},
+        )
+        for change in invalid:
+            options = dict(poll_interval=1.0, stale_after=5.0, created_at=1_700_000_000.0)
+            options.update(change)
+            with self.subTest(change=change), self.assertRaises(SessionError):
+                with SessionWriter(path, "HWiNFO-SM2", **options):
+                    self.fail("invalid metadata must not open a recording")
+            self.assertFalse(path.parent.exists())
+        for interval, stale in ((0.25, 1.0), (5.0, 120.0)):
+            valid = self.directory / f"valid-{interval}.jsonl"
+            with SessionWriter(valid, "HWiNFO-SM2", interval, stale) as writer:
+                writer.finish(0.0, "complete")
+            header = inspect_session(valid).header
+            self.assertEqual((header.poll_interval, header.stale_after), (interval, stale))
 
     def test_interruption_keeps_a_valid_end_record_inside_the_size_budget(self):
         with patch("hwinfo_term.sessions.time.sleep", side_effect=KeyboardInterrupt):
@@ -118,11 +198,28 @@ class RecordingLimitTests(unittest.TestCase):
     def test_old_headers_without_selection_or_budget_remain_readable(self):
         with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:
             writer.finish(0.0, "complete")
+        documents = [json.loads(line) for line in self.path.read_bytes().splitlines()]
+        documents[0].pop("selection")
+        self.path.write_text("\n".join(json.dumps(document) for document in documents) + "\n", encoding="utf-8")
         with SessionReader(self.path) as reader:
             self.assertEqual(reader.header.selection_query, "")
             self.assertEqual(reader.header.selection_keys, ())
             self.assertIsNone(reader.header.max_bytes)
+            self.assertFalse(reader.header.selection_known)
+            self.assertIsNone(reader.header.capture_selection)
             self.assertEqual(len(list(reader)), 1)
+        for option in ("--summary", "--doctor"):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["--replay", str(self.path), option, "--json"]), 0)
+            document = json.loads(output.getvalue())
+            self.assertIsNone((document["source"] if option == "--doctor" else document)["capture_selection"])
+
+    def test_new_unfiltered_capture_records_an_explicit_all_readings_selection(self):
+        capture_session(self.path, self.read, samples=1)
+        header = inspect_session(self.path).header
+        self.assertTrue(header.selection_known)
+        self.assertEqual(header.capture_selection, {"query": "", "keys": []})
 
     def test_malformed_optional_metadata_and_inconsistent_end_limits_are_rejected(self):
         with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:

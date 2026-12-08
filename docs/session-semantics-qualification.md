@@ -48,12 +48,26 @@ not claim an equivalent real-time endurance run, a native Windows qualification,
 or a test against live HWiNFO hardware. Ordinary unit qualification runs three
 smaller seeds through the same oracle.
 
+The identical complete source tree is public at
+[checkpoint c963912](https://github.com/techrote/HWiNFOterm/commit/c9639121f818460dee6865ed9320b608bb6be171).
+The original measured identity stays in the report. The
+[checkpoint mapping](evidence/source-checkpoints.json) records the verified full
+Git tree match, and the [qualification guide](qualification.md) indexes the
+other evidence and its limits.
+
 ## Repeat the campaign
 
 From a source checkout:
 
 ```console
 python scripts/qualify_session_semantics.py --cases 500 --ticks 100 --seed 20261208 --output session-semantics.json
+```
+
+To run the original measured tree in a clean, disposable checkout first:
+
+```console
+git fetch origin qualification/checkpoints-20261208
+git switch --detach c9639121f818460dee6865ed9320b608bb6be171
 ```
 
 The script limits a run to at most 50,000 random input events, plus the directed

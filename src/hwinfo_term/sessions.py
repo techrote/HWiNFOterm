@@ -158,6 +158,14 @@ def _recording_budget(value: Any) -> int | None:
     return None if value is None else _integer(value, "recording byte limit", 1024, MAX_RECORDING_BYTES)
 
 
+def _recording_timing(interval: Any, stale_after: Any) -> tuple[float, float]:
+    interval = _number(interval, "poll_interval", minimum=0.25)
+    stale_after = _number(stale_after, "stale_after", minimum=1.0)
+    if interval > 5.0 or stale_after > 120.0:
+        raise SessionError("session polling/stale intervals exceed supported recording settings")
+    return interval, stale_after
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = {}
     for key, value in pairs:
@@ -181,6 +189,14 @@ class SessionHeader:
     selection_query: str = ""
     selection_keys: tuple[str, ...] = ()
     max_bytes: int | None = None
+    selection_known: bool = False
+
+    @property
+    def capture_selection(self) -> dict[str, Any] | None:
+        """None means an older capture did not record its selection policy."""
+        if not self.selection_known:
+            return None
+        return {"query": self.selection_query, "keys": list(self.selection_keys)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,10 +239,7 @@ class SessionReader:
             provider = raw.get("provider")
             if provider not in PROVIDERS:
                 raise SessionError("unsupported session provider")
-            interval = _number(raw.get("poll_interval"), "poll_interval", minimum=0.001)
-            stale_after = _number(raw.get("stale_after"), "stale_after", minimum=0.001)
-            if not 0.25 <= interval <= 5.0 or not 1.0 <= stale_after <= 120.0:
-                raise SessionError("session polling/stale intervals exceed supported recording settings")
+            interval, stale_after = _recording_timing(raw.get("poll_interval"), raw.get("stale_after"))
             query, keys = _selection(raw.get("selection", {}))
             self.header = SessionHeader(
                 provider=provider,
@@ -235,6 +248,7 @@ class SessionReader:
                 stale_after=stale_after,
                 application_version=_string(raw.get("application_version", "unknown"), "application_version", 64),
                 selection_query=query, selection_keys=keys, max_bytes=_recording_budget(raw.get("max_bytes")),
+                selection_known="selection" in raw,
             )
         except BaseException:
             self.file.close()
@@ -323,9 +337,8 @@ class SessionWriter:
             raise SessionError("unsupported recording provider")
         self.path = Path(path)
         self.provider = provider
-        self.poll_interval = poll_interval
-        self.stale_after = stale_after
-        self.created_at = created_at
+        self.poll_interval, self.stale_after = _recording_timing(poll_interval, stale_after)
+        self.created_at = _timestamp(created_at, "created_at") if created_at is not None else None
         self.max_bytes = _recording_budget(max_bytes)
         self.selection_query, self.selection_keys = _selection({"query": query, "keys": list(keys)})
         self.bytes_written = 0
@@ -335,11 +348,12 @@ class SessionWriter:
         header = {
             "type": "header", "format": SESSION_FORMAT, "version": SESSION_VERSION,
             "provider": self.provider, "application_version": __version__,
-            "created_at": self.created_at if self.created_at is not None else time.time(), "poll_interval": self.poll_interval,
+            "created_at": self.created_at if self.created_at is not None else _timestamp(time.time(), "created_at"), "poll_interval": self.poll_interval,
             "stale_after": self.stale_after,
         }
-        if self.selection_query or self.selection_keys:
-            header["selection"] = {"query": self.selection_query, "keys": self.selection_keys}
+        # An explicit empty selection establishes that this capture requested
+        # all readings. Older files without this field have unknown provenance.
+        header["selection"] = {"query": self.selection_query, "keys": self.selection_keys}
         if self.max_bytes is not None:
             header["max_bytes"] = self.max_bytes
         # Validate metadata and its end-marker allowance before creating a file.
@@ -361,11 +375,11 @@ class SessionWriter:
 
     def _encode(self, document: dict[str, Any], *, reserve_end: bool = True) -> str:
         encoded = json.dumps(document, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n"
-        if len(encoded) > MAX_LINE_BYTES:
-            raise SessionError("observation exceeds the recording record size limit")
         allowance = END_RECORD_RESERVE_BYTES if reserve_end else 0
         if self.max_bytes is not None and self.bytes_written + len(encoded) + allowance > self.max_bytes:
             raise _RecordingLimitReached("recording size limit reached before the next complete record would fit")
+        if len(encoded) > MAX_LINE_BYTES:
+            raise SessionError("observation exceeds the recording record size limit")
         return encoded
 
     def _write_encoded(self, encoded: str) -> None:
@@ -404,6 +418,7 @@ class CaptureResult:
     elapsed: float = 0.0
     reason: str = "complete"
     bytes_written: int = 0
+    recorded_elapsed: float = 0.0
 
 
 def capture_session(
@@ -424,11 +439,14 @@ def capture_session(
     ``samples`` bounds polling attempts, including failed ones.  Scheduling is
     monotonic; slow provider reads skip missed deadlines instead of busy looping.
     The caller handles filesystem errors without overwriting existing sessions.
+    A size stop ends the recorded timeline at its last included event; elapsed
+    capture time can be longer because the next observation did not fit.
     """
-    if not math.isfinite(interval) or not 0.25 <= interval <= 5.0:
-        raise SessionError("recording interval must be between 0.25 and 5 seconds")
-    if duration is not None and (not math.isfinite(duration) or duration <= 0):
-        raise SessionError("recording duration must be positive and finite")
+    interval, stale_after = _recording_timing(interval, stale_after)
+    if duration is not None:
+        duration = _number(duration, "recording duration", minimum=0.0)
+        if duration <= 0:
+            raise SessionError("recording duration must be positive and finite")
     if samples is not None and (type(samples) is not int or samples < 1):
         raise SessionError("sample count must be a positive integer")
     # Recording streams observations to disk and only needs current source
@@ -450,14 +468,18 @@ def capture_session(
                 except (SharedMemoryError, OSError, ValueError, OverflowError) as exc:
                     message = str(exc) if isinstance(exc, SharedMemoryError) else f"Shared-memory read failed: {type(exc).__name__}: {exc}"
                     store.source_error(message)
-                    writer.error(message, time.monotonic() - started, time.time())
+                    event_elapsed = time.monotonic() - started
+                    writer.error(message, event_elapsed, time.time())
+                    result.recorded_elapsed = event_elapsed
                     result.errors += 1
                 else:
                     observed_at = time.time()
                     fresh = store.ingest(snapshot, observed_at=observed_at)
                     status = store.source_status()
                     state = "demo" if provider == "simulated-demo" and status.state == "connected" else status.state
-                    writer.snapshot(select_snapshot(snapshot, query, keys), time.monotonic() - started, observed_at, state, fresh)
+                    event_elapsed = time.monotonic() - started
+                    writer.snapshot(select_snapshot(snapshot, query, keys), event_elapsed, observed_at, state, fresh)
+                    result.recorded_elapsed = event_elapsed
                     result.snapshots += 1
                     result.fresh_samples += int(fresh)
                 result.elapsed = time.monotonic() - started
@@ -484,7 +506,9 @@ def capture_session(
         except _RecordingLimitReached:
             result.reason = "size"
         result.elapsed = time.monotonic() - started
-        writer.finish(result.elapsed, result.reason)
+        if result.reason != "size":
+            result.recorded_elapsed = result.elapsed
+        writer.finish(result.recorded_elapsed, result.reason)
         result.bytes_written = writer.bytes_written
     return result
 
@@ -644,6 +668,20 @@ def export_csv(source: Path, destination: Path, *, query: str = "", keys: tuple[
     return rows_written
 
 
+@dataclass(frozen=True, slots=True)
+class ReplayInfo:
+    """Immutable file provenance exposed by the worker without rereading it.
+
+    Completion remains unknown until the entire stream has been validated.
+    Merely encountering an end record cannot establish a complete file because
+    unexpected trailing content must still be rejected.
+    """
+
+    header: SessionHeader | None = None
+    complete: bool | None = None
+    end_reason: str = ""
+
+
 class ReplayThread:
     """Play recorded observations on a pausable historical timeline.
 
@@ -671,6 +709,7 @@ class ReplayThread:
         self._anchor_monotonic = 0.0
         self._wall_origin = 0.0
         self._next_elapsed = 0.0
+        self._info = ReplayInfo()
 
     @staticmethod
     def _validate_speed(speed: float) -> None:
@@ -700,6 +739,11 @@ class ReplayThread:
     def position(self) -> float:
         """Current recorded seconds, including the gap before the next event."""
         return self._clock()
+
+    @property
+    def info(self) -> ReplayInfo:
+        with self._timing_lock:
+            return self._info
 
     @property
     def speed(self) -> float:
@@ -763,9 +807,11 @@ class ReplayThread:
         try:
             with SessionReader(self.path) as reader:
                 with self._timing_lock:
+                    self._info = ReplayInfo(header=reader.header)
                     self._wall_origin = reader.header.created_at
                     self._started = self._anchor_monotonic = time.monotonic()
                 self.store.set_limits(self.store.history_seconds, reader.header.stale_after)
+                end_reason = "incomplete"
                 for event in reader:
                     with self._timing_lock:
                         self._next_elapsed = event.elapsed
@@ -787,10 +833,13 @@ class ReplayThread:
                             self.store.source_stale("REPLAY: recorded provider was stale")
                     elif event.kind == "error":
                         self.store.source_error(f"REPLAY: {event.message}")
+                    elif event.kind == "end":
+                        end_reason = event.limit or event.reason
                     self.store.notify_update(self.on_update)
                 with self._timing_lock:
                     self.finished = True
                     self._paused = False
+                    self._info = ReplayInfo(reader.header, reader.complete, end_reason)
                 suffix = "complete" if reader.complete else "incomplete recording"
                 self.store.complete_replay(f"REPLAY ENDED · historical data · {suffix}")
                 self.store.notify_update(self.on_update)
@@ -798,5 +847,6 @@ class ReplayThread:
             with self._timing_lock:
                 self.finished = True
                 self._paused = False
+                self._info = ReplayInfo(self._info.header, False, "invalid")
             self.store.source_error(f"Replay failed: {_safe_text(str(exc))}")
             self.store.notify_update(self.on_update)

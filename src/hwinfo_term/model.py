@@ -286,13 +286,16 @@ class TelemetryStore:
                 self.status.poll_time = snapshot.poll_time
                 self.status.sample_count += 1
                 # Copy the mapping because Snapshot's frozen dataclass does not
-                # make its dict immutable to the caller.
-                self._last_readings = dict(snapshot.readings)
+                # make its dict immutable to the caller. Apply that same frame
+                # so a producer reusing its map cannot make current records
+                # disagree with the accepted freshness comparison.
+                readings = dict(snapshot.readings)
+                self._last_readings = readings
                 self._stale_interruption = False
                 self._source_stale_message = None
                 self._maintain_locked(now, clock)
-                self._prepare_catalogue_locked(snapshot.readings, now, clock)
-                for key, raw_reading in snapshot.readings.items():
+                self._prepare_catalogue_locked(readings, now, clock)
+                for key, raw_reading in readings.items():
                     record = self.records[key]
                     reading = raw_reading if raw_reading is record.reading else self._safe_reading(raw_reading)
                     if record.reading.unit != reading.unit or record.reading.kind != reading.kind:

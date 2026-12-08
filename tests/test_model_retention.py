@@ -340,6 +340,47 @@ class HistoryRetentionTests(unittest.TestCase):
         self.assertTrue(store.ingest(snap, observed_at=101, monotonic_at=11))
         self.assertEqual(store.records["cpu:1"].value, 99)
 
+    def test_caller_mutation_after_frame_capture_cannot_change_accepted_catalogue(self):
+        store = TelemetryStore(monotonic_clock=lambda: 0, wall_clock=lambda: 1000)
+        data = {"cpu:1": reading()}
+        snap = Snapshot(1, data)
+        captured = threading.Event()
+        continue_ingest = threading.Event()
+        failures = []
+        prepare = store._prepare_catalogue_locked
+
+        def pause_before_application(*args):
+            captured.set()
+            if not continue_ingest.wait(timeout=2):
+                raise AssertionError("test producer did not release ingestion")
+            return prepare(*args)
+
+        def ingest():
+            try:
+                store.ingest(snap)
+            except Exception as exc:
+                failures.append(exc)
+
+        worker = threading.Thread(target=ingest, daemon=True)
+        with patch.object(store, "_prepare_catalogue_locked", side_effect=pause_before_application):
+            worker.start()
+            try:
+                self.assertTrue(captured.wait(timeout=2))
+                # The producer reuses its mutable snapshot map after the
+                # store has captured that observation, before application.
+                data.clear()
+            finally:
+                continue_ingest.set()
+                worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(failures, [])
+        rows, status = store.snapshot()
+        self.assertEqual(set(rows), {"cpu:1"})
+        self.assertEqual(rows["cpu:1"].value, 70)
+        self.assertEqual(status.sample_count, 1)
+        self.assertFalse(store.ingest(frame(1, reading())))
+        self.assertEqual(set(store.snapshot()[0]), {"cpu:1"})
+
     def test_reduced_limits_expire_stalled_history_using_elapsed_time(self):
         store = TelemetryStore(history_seconds=900)
         store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)

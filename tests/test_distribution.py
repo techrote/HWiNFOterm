@@ -31,7 +31,7 @@ class PortableDistributionTests(unittest.TestCase):
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.root = Path(cls.temporary.name)
         cls.outputs = builder.build(ROOT, cls.root / "artifacts")
-        cls.extracted = cls.root / "Extracted app & spaces !"
+        cls.extracted = cls.root / "Extracted app & spaces ! à温度🔥"
         with zipfile.ZipFile(cls.outputs["archive"]) as archive:
             archive.extractall(cls.extracted)
 
@@ -87,7 +87,7 @@ class PortableDistributionTests(unittest.TestCase):
         self.assertEqual(report["archive_sha256"], hashlib.sha256(self.outputs["archive"].read_bytes()).hexdigest())
         self.assertIn("hwinfo-term.pyz", report["verified_launchers"])
         self.assertEqual(set(report["verified_operations"]), {
-            "read_only_diagnostics", "demo_capture", "session_summary", "historical_snapshot", "csv_export",
+            "read_only_diagnostics", "demo_capture", "capture_selection_and_budget", "session_summary", "historical_snapshot", "csv_export",
         })
         self.assertFalse(report["live_hwinfo_qualified"])
         if os.name == "nt":
@@ -283,7 +283,7 @@ class PortableDistributionTests(unittest.TestCase):
     def test_windows_launcher_records_relative_to_the_callers_directory(self):
         launcher = self.extracted / "Start-HWiNFOterm.cmd"
         command_processor = os.environ.get("COMSPEC", r"C:\Windows\System32\cmd.exe")
-        caller = self.root / "Caller with spaces"
+        caller = self.root / "Caller with spaces à温度🔥"
         caller.mkdir()
         arguments = '--demo --record "capture with spaces.jsonl" --samples 3 --poll-interval 0.25 --state-dir "local state"'
         completed = subprocess.run(
@@ -300,6 +300,102 @@ class PortableDistributionTests(unittest.TestCase):
         )
         self.assertEqual(inspection.returncode, 0, inspection.stderr)
         self.assertEqual(json.loads(inspection.stdout)["snapshots"], 3)
+
+
+@unittest.skipUnless(shutil.which("git"), "requires Git for real source-provenance fixtures")
+class PortableSourceProvenanceTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="hwinfo provenance ")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name) / "checkout"
+        self.root.mkdir()
+        for relative in (
+            "pyproject.toml", "scripts/build_portable.py", "hwinfo-term.py",
+            "Start-HWiNFOterm.cmd", "docs/monitoring-guide.md",
+            "src/hwinfo_term/__init__.py", "src/hwinfo_term/cli.py",
+        ):
+            destination = self.root / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / relative, destination)
+        (self.root / ".gitignore").write_text("dist/\nbuild/\n", encoding="ascii")
+        self.git("init", "--quiet")
+        self.git("config", "core.autocrlf", "false")
+        self.git("add", ".")
+        self.git("-c", "user.name=Portable test", "-c", "user.email=portable@example.invalid",
+                 "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Fixture")
+        self.output = self.root / "dist"
+
+    def git(self, *arguments):
+        return subprocess.run(
+            ["git", "-C", str(self.root), *arguments], check=True, capture_output=True,
+            text=True, encoding="utf-8", timeout=15,
+        ).stdout.strip()
+
+    def hidden_module(self):
+        path = self.root / "src/hwinfo_term/build/ignored.py"
+        path.parent.mkdir()
+        path.write_text("VALUE = 'not in this commit'\n", encoding="utf-8")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_clean_input_bytes_are_bound_to_the_committed_tree(self):
+        outputs = builder.build(self.root, self.output, require_clean=True)
+        source = json.loads(outputs["manifest"].read_text(encoding="utf-8"))["source"]
+        self.assertEqual(source, {
+            "commit": self.git("rev-parse", "HEAD"),
+            "tree": self.git("rev-parse", "HEAD^{tree}"),
+            "dirty": False,
+        })
+
+    def test_ignored_python_payload_cannot_claim_a_clean_revision(self):
+        self.hidden_module()
+        with self.assertRaisesRegex(ValueError, "build inputs differ"):
+            builder.build(self.root, self.output, require_clean=True)
+        self.assertFalse(self.output.exists())
+
+    def test_normal_development_build_marks_hidden_payload_as_modified(self):
+        self.hidden_module()
+        outputs = builder.build(self.root, self.output)
+        manifest = json.loads(outputs["manifest"].read_text(encoding="utf-8"))
+        self.assertIs(manifest["source"]["dirty"], True)
+        self.assertIn("-dirty-", outputs["archive"].name)
+        self.assertIn("hwinfo_term/build/ignored.py", manifest["modules"])
+
+    def test_index_hint_cannot_conceal_modified_build_inputs(self):
+        for relative in (
+            "src/hwinfo_term/cli.py", "scripts/build_portable.py", "hwinfo-term.py",
+            "Start-HWiNFOterm.cmd", "docs/monitoring-guide.md", "pyproject.toml",
+        ):
+            with self.subTest(relative=relative):
+                path = self.root / relative
+                original = path.read_bytes()
+                self.git("update-index", "--assume-unchanged", relative)
+                try:
+                    path.write_bytes(original + b"\n# Changed after commit\n")
+                    self.assertEqual(self.git("status", "--porcelain"), "")
+                    with self.assertRaisesRegex(ValueError, "build inputs differ"):
+                        builder.build(self.root, self.output, require_clean=True)
+                    self.assertFalse(self.output.exists())
+                finally:
+                    path.write_bytes(original)
+                    self.git("update-index", "--no-assume-unchanged", relative)
+
+    def test_index_hint_cannot_conceal_removed_package_modules(self):
+        relative = "src/hwinfo_term/__init__.py"
+        self.git("update-index", "--assume-unchanged", relative)
+        (self.root / relative).unlink()
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        with self.assertRaisesRegex(ValueError, "build inputs differ"):
+            builder.build(self.root, self.output, require_clean=True)
+        self.assertFalse(self.output.exists())
+
+    def test_equivalent_windows_checkout_line_endings_remain_clean(self):
+        relative = "src/hwinfo_term/cli.py"
+        self.git("update-index", "--assume-unchanged", relative)
+        path = self.root / relative
+        content = path.read_text(encoding="utf-8")
+        path.write_bytes(content.replace("\n", "\r\n").encode("utf-8"))
+        outputs = builder.build(self.root, self.output, require_clean=True)
+        self.assertIs(json.loads(outputs["manifest"].read_text(encoding="utf-8"))["source"]["dirty"], False)
 
 
 if __name__ == "__main__":
