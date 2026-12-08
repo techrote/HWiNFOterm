@@ -156,7 +156,7 @@ def _state_directory(args: argparse.Namespace) -> Path:
 
 
 def _record(args: argparse.Namespace) -> int:
-    config, _ = load_config(_state_directory(args))
+    config, config_warning = load_config(_state_directory(args))
     interval = min(5.0, max(0.25, args.poll_interval if args.poll_interval is not None else config["poll_interval"]))
     stale_after = min(120.0, max(1.0, args.stale_after if args.stale_after is not None else config["stale_after"]))
     sequence = 0
@@ -166,7 +166,10 @@ def _record(args: argparse.Namespace) -> int:
         sequence += 1
         return demo_snapshot(sequence) if args.demo else read_snapshot()
 
+    if config_warning:
+        _print(f"HWiNFOterm settings: {_safe_text(config_warning)}", file=sys.stderr)
     _print(f"Recording {'SIMULATED DEMO' if args.demo else 'HWiNFO'} to {_safe_text(str(args.record))}; Ctrl+C stops cleanly.", file=sys.stderr)
+    _print(f"Effective timing: poll interval {interval} s; stale timeout {stale_after} s.", file=sys.stderr)
     try:
         result = capture_session(args.record, read, provider="simulated-demo" if args.demo else "HWiNFO-SM2",
                                  interval=interval, stale_after=stale_after, duration=args.duration, samples=args.samples,
@@ -177,8 +180,8 @@ def _record(args: argparse.Namespace) -> int:
         return 2
     _print(f"Saved {result.snapshots} snapshots ({result.fresh_samples} fresh), {result.errors} source errors, "
           f"{result.recorded_elapsed:.2f}s recorded, {result.bytes_written:,} bytes; stopped by {result.reason}.", file=sys.stderr)
-    if result.reason == "size" and result.elapsed > result.recorded_elapsed:
-        _print(f"Capture ran for {result.elapsed:.2f}s; the next observation did not fit and is not included.", file=sys.stderr)
+    if result.reason in {"size", "interrupted"} and result.elapsed > result.recorded_elapsed:
+        _print(f"Capture ran for {result.elapsed:.2f}s; only complete included records contribute to its timeline.", file=sys.stderr)
     if result.reason == "interrupted":
         return 130
     return 0 if result.snapshots else 2
@@ -201,8 +204,11 @@ def _summary(args: argparse.Namespace) -> int:
         "source_age_seconds": summary.source_age_seconds,
         "capture_selection": summary.header.capture_selection,
         "recording_max_bytes": summary.header.max_bytes,
+        "analysis_selection": {"query": args.filter, "keys": list(dict.fromkeys(args.sensor))},
+        "selected_readings": len({row["key"] for row in summary.statistics}),
+        "selected_series": len(summary.statistics),
         "statistics": summary.statistics,
-        "statistics_method": "Fresh observations; held-value time mean over covered intervals only. Outages, missing readings and stale tails are excluded. Unit/kind changes are separate series.",
+        "statistics_method": "Selection is applied to each fresh observation. Held-value time means cover matching intervals only; outages, missing readings, excluded intervals and stale tails are omitted. Unit/kind changes are separate series.",
     }
     if args.json:
         _print(json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2))
@@ -218,6 +224,9 @@ def _summary(args: argparse.Namespace) -> int:
             _print("Capture selection: all readings")
         if summary.header.max_bytes is not None:
             _print(f"Recording size budget: {summary.header.max_bytes:,} bytes")
+        if args.filter or args.sensor:
+            _print(f"Analysis selection: {_safe_text(args.filter) or '(no text filter)'} | {len(set(args.sensor))} exact keys")
+        _print(f"Analysed: {document['selected_readings']} readings in {document['selected_series']} key/unit/kind series")
         if summary.last_error:
             _print(f"Source error: {_safe_text(summary.last_error)}")
         if not summary.complete:
@@ -232,6 +241,8 @@ def _summary(args: argparse.Namespace) -> int:
                 coverage = "—" if row["coverage_fraction"] is None else f"{100 * row['coverage_fraction']:.1f}%"
                 _print(f"{title:38.38} {number(row['observed_minimum']):>11} {number(row['observed_maximum']):>11} "
                        f"{number(row['time_weighted_mean']):>12} {coverage:>11} {_safe_text(row['unit'])}")
+        elif args.filter or args.sensor:
+            _print("No fresh readings matched the analysis selection.")
     return 0
 
 

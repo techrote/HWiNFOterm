@@ -49,6 +49,18 @@
       "remote": "9c99c91177211b88ee06cb080683dab07c4d0535",
       "tree": "9f235137a726fb5ae7b0c7fb8f7a759abaf739cd",
       "purpose": "Recording limits and long terminal qualification source"
+    },
+    {
+      "local": "f45f2d7b83c8ec39d67be97d6c403e47a17065df",
+      "remote": "8c7548eeef9955398b06d2dcf17c64e3167e5ba6",
+      "tree": "41cbb848e348cd8406be3eafe1b91f52d63c4044",
+      "purpose": "Backward readability of bounded recording extensions"
+    },
+    {
+      "local": "a76334605dc46e0daa7b33cbef5cdf54d230ce7a",
+      "remote": "d563a7a1c15cf0ed86982447054429b097b316eb",
+      "tree": "15374e74e2fe4231bcf85fd70304be02a40389b4",
+      "purpose": "Real compact Cards and Recent terminal qualification"
     }
   ]
 }

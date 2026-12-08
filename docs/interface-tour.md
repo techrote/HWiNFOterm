@@ -55,8 +55,38 @@ does not relabel an older event. The latest 256 events remain available.
 Use arrows to select and adjust a field, or type a numeric value. `Enter`
 applies the draft; `Esc` leaves the current settings in effect. Source and
 diagnostic views explain active retention limits and configuration-save errors.
+During replay, the original polling and stale timing are fixed by the recording;
+display and retention changes leave that source timing intact.
+
+## Replay: inspect the recording's original provenance
+
+![The Source page of an actual synthetic recording, with original provider, selection, timing, byte budget and validated completion](screenshots/replay-source.svg)
+
+This illustration is produced by recording synthetic temperature readings to a
+1 MiB budget, then running that file through the real playback worker. The
+illustration generator accelerates its clock. The Source page identifies the
+original provider and capture time, recorded polling and stale intervals,
+original selection and requested size budget, and validated end reason.
+An older file that did not record its selection policy shows that policy as
+unknown. A complete file is distinguished from an incomplete prefix or invalid
+trailing data.
+
+`F4` freezes recorded time for inspection; the Source controls also change
+playback speed or restart the recording while retaining the workspace. These
+controls do not turn historical values into live monitoring or enable watches.
 
 ## Compact terminals: keep the selected control visible
+
+![A 40-by-10 Cards screen with the selected simulated reading, current value, history and position visible](screenshots/cards-compact.svg)
+
+![A 40-by-10 Recent History screen preserving the active group and selected simulated reading](screenshots/recent-compact.svg)
+
+Cards and Recent switch to a compact list when full chart cards do not fit.
+The selected entry keeps its value or explicit quality state, a history line,
+and its position in the collection. Keyboard navigation reveals off-screen
+selections; wheel scrolling remains independent. Full cards return when the
+terminal has enough room. The [compact interaction witness](compact-views-qualification.md)
+includes actual terminal sessions for synthetic live styling, demo, and replay.
 
 ![A 40-by-10 terminal editing palette stop 32 with Commit and Cancel visible](screenshots/theme-compact.svg)
 
@@ -65,6 +95,8 @@ Theme and group editors keep the selected row and their commit/cancel actions
 inside the viewport. Help and Source wrap and scroll. In replay, `F4` pauses
 or resumes recorded time; the Source page also offers speed controls and Restart.
 The historical source marker remains visible when the full header is hidden.
+Palette previews remain active while visiting other screens or changing
+display settings, until Commit or Cancel is explicitly selected.
 
 ## Regenerate the illustrations
 

@@ -8,6 +8,10 @@ from dataclasses import dataclass
 from .hwinfo import Reading
 
 
+# Shared by persisted filters, interactive editors and recording selections.
+# Truncating a query can change which sensors it matches, so callers reject
+# oversized input instead of applying an arbitrary prefix.
+MAX_QUERY_LENGTH = 4096
 FIELDS = ("sensor", "label", "unit", "kind", "key")
 
 

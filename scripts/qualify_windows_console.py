@@ -21,10 +21,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def qualify(application: Path) -> dict[str, object]:
+def qualify(application: Path, *, python_executable: Path | None = None,
+            environment: dict[str, str] | None = None) -> dict[str, object]:
     if os.name != "nt":
         raise ValueError("Native portable-console qualification requires Windows")
     application = application.resolve()
+    executable = python_executable.resolve() if python_executable is not None else Path(sys.executable).resolve()
     if not application.is_file():
         raise ValueError("The extracted portable zipapp does not exist")
     spec = importlib.util.spec_from_file_location("qualification_conpty", ROOT / "tests" / "windows_conpty.py")
@@ -55,13 +57,13 @@ def qualify(application: Path) -> dict[str, object]:
             before = modes()
             result = main(["--demo", "--ascii", "--no-mouse", "--state-dir", {str(root / 'state')!r}])
             origins = {{name: str(getattr(module, "__file__", "")) for name, module in sys.modules.items() if name == "hwinfo_term" or name.startswith("hwinfo_term.")}}
-            report = {{"exit_code": result, "before": before, "after": modes(), "size": list(os.get_terminal_size()), "version": hwinfo_term.__version__, "origins": origins}}
+            report = {{"exit_code": result, "before": before, "after": modes(), "size": list(os.get_terminal_size()), "version": hwinfo_term.__version__, "origins": origins, "python": sys.version.split()[0], "executable": sys.executable}}
             Path({str(result_path)!r}).write_text(json.dumps(report), encoding="utf-8")
             print("HWINFOTERM_PORTABLE_CONSOLE_DONE", flush=True)
             raise SystemExit(result)
         ''')
         child.write_text(script, encoding="utf-8")
-        console = harness.PseudoConsole([sys.executable, "-I", str(child)], str(root))
+        console = harness.PseudoConsole([str(executable), "-I", str(child)], str(root), environment=environment)
         try:
             console.wait_for("SIMULATED")
             console.send("8")
@@ -80,6 +82,8 @@ def qualify(application: Path) -> dict[str, object]:
             console.close()
     if report["exit_code"] != 0 or report["before"] != report["after"] or report["size"] != [68, 18]:
         raise ValueError("Packaged console resize or restoration contract failed")
+    if not os.path.samefile(report["executable"], executable):
+        raise ValueError("Packaged console used a different interpreter")
     prefix = os.path.normcase(str(application)) + os.sep
     origins = report["origins"]
     if not origins or any(not os.path.normcase(path).startswith(prefix) for path in origins.values()):
@@ -90,6 +94,8 @@ def qualify(application: Path) -> dict[str, object]:
         "result": "pass",
         "application_sha256": hashlib.sha256(application.read_bytes()).hexdigest(),
         "version": report["version"],
+        "python": report["python"],
+        "interpreter_sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
         "loaded_application_modules": sorted(origins),
         "terminal_restored": True,
         "resized_to": report["size"],

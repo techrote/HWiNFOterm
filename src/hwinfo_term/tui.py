@@ -19,7 +19,7 @@ from .config import HISTORY_CHART_STYLES, MAX_HISTORY_CHART_ROWS, MAX_WATCH_EVEN
 from .hwinfo import Reading
 from .history import HistoryColumns, HistorySamples, sample_columns, time_columns
 from .model import DemoThread, ReaderThread, SensorRecord, SourceStatus, TelemetryStore
-from .queries import compile_query, matches_reading
+from .queries import MAX_QUERY_LENGTH, compile_query, matches_reading
 from .sessions import ReplayThread
 from .terminal import Canvas, Event, TerminalSession, _safe_text, cell_width
 from .theme import Theme, detect_colour_mode, make_theme, shift_anchor_hue, theme_document, theme_names
@@ -78,7 +78,7 @@ COMMANDS = [
     CommandSpec("view.theme", "Theme and palette", "View", ("5",), "Choose a semantic theme and inspect its LUT."),
     CommandSpec("view.source", "HWiNFO source", "View", ("6",), "Show provider connection and sample health."),
     CommandSpec("view.help", "Help", "View", ("?",), "Show keyboard, mouse, and feature help."),
-    CommandSpec("cards.add", "Add a sensor card", "Cards", ("n",), "Add a card by searching the live sensor catalog."),
+    CommandSpec("cards.add", "Add a sensor card", "Cards", ("n",), "Add a card by searching the sensor catalog."),
     CommandSpec("cards.edit", "Assign selected card", "Cards", ("enter",), "Choose the reading displayed by the selected card."),
     CommandSpec("cards.remove", "Remove selected card", "Cards", ("delete",), "Remove the selected card without changing other cards."),
     CommandSpec("cards.move_previous", "Move selected card earlier", "Cards", ("ctrl+up",), "Move the selected card one position earlier."),
@@ -273,6 +273,7 @@ class TUIApp:
         self.theme_colour_draft = "#"
         self.quit_requested = False
         self.hits: list[HitRegion] = []
+        self._page_sizes: dict[str, int] = {}
         self.previous_frame = None
         self.previous_size: tuple[int, int] | None = None
         self.drag: dict[str, Any] | None = None
@@ -982,16 +983,27 @@ class TUIApp:
     def _save_watch_form(self) -> None:
         if not self.watch_form:
             return
-        try:
-            trigger, rearm, duration = (float(value) for value in self.watch_form["fields"])
-            direction = self.watch_form.get("direction", "above")
-            above, below = (rearm, trigger) if direction == "below" else (trigger, rearm)
-            if not all(math.isfinite(value) for value in (above, below, duration)):
-                raise ValueError
-            if below > above or duration < 0 or duration > 3600:
-                raise ValueError
-        except (ValueError, TypeError, OverflowError):
-            self._message("Check trigger/rearm order and duration 0–3600 s; Ctrl+A clears a field", 6)
+        values = []
+        for index, label in enumerate(("Trigger", "Rearm", "Duration")):
+            try:
+                value = float(self.watch_form["fields"][index])
+                if not math.isfinite(value):
+                    raise ValueError
+            except (ValueError, TypeError, OverflowError):
+                self.watch_form_field = index
+                self._message(f"{label} must be a finite number", 6)
+                return
+            values.append(value)
+        trigger, rearm, duration = values
+        direction = self.watch_form.get("direction", "above")
+        above, below = (rearm, trigger) if direction == "below" else (trigger, rearm)
+        if not 0 <= duration <= 3600:
+            self.watch_form_field = 2
+            self._message("Duration must be 0–3600 seconds", 6)
+            return
+        if below > above:
+            self.watch_form_field = 0
+            self._message(f"{direction.title()} watch: trigger {self._threshold_symbol(direction == 'below')} rearm", 6)
             return
         watches = self.config.setdefault("watches", [])
         index = self.watch_form.get("edit_index")
@@ -1436,14 +1448,8 @@ class TUIApp:
                 self.settings_editing = True
             elif value == " " and key not in NUMERIC_SETTINGS:
                 self._adjust_setting(1)
-        elif self.overlay == "palette":
-            self.overlay_query = (self.overlay_query + value)[:128]
-            self.overlay_index = 0
-        elif self.overlay == "cards_edit":
-            self.overlay_query = (self.overlay_query + value)[:128]
-            self.cards_candidate_index = 0
-        elif self.overlay == "filter":
-            self.overlay_query = (self.overlay_query + value)[:128]
+        elif self.overlay in {"palette", "cards_edit", "filter"}:
+            self._append_search_text(value)
         elif self.overlay == "history_group_name":
             if len(self.overlay_query) < 32 and value.isprintable():
                 self.overlay_query += value
@@ -1518,6 +1524,18 @@ class TUIApp:
         else:
             self._dispatch_by_key(value.lower())
 
+    def _append_search_text(self, value: str, *, pasted: bool = False) -> None:
+        limit = 128 if self.overlay == "palette" else MAX_QUERY_LENGTH
+        if len(self.overlay_query) + len(value) > limit:
+            # A partial key or quoted phrase can select a different reading.
+            # Reject the whole insertion so no shortened query is applied.
+            message = f"Paste not inserted: limit {limit} chars" if pasted else f"Search limit: {limit} characters"
+            self._message(message, 6)
+            return
+        self.overlay_query += value
+        self.overlay_index = 0
+        self.cards_candidate_index = 0
+
     def _handle_paste(self, text: str, truncated: bool = False) -> None:
         """Insert plain text only into a deliberately opened editing field."""
         if truncated:
@@ -1528,9 +1546,7 @@ class TUIApp:
             return
         value = _safe_text(text)
         if self.overlay in {"palette", "filter", "cards_edit"}:
-            self.overlay_query = (self.overlay_query + value)[:128]
-            self.overlay_index = 0
-            self.cards_candidate_index = 0
+            self._append_search_text(value, pasted=True)
         elif self.overlay == "history_group_name":
             self.overlay_query = (self.overlay_query + value)[:32]
         elif self.overlay == "theme_hex":
@@ -1604,10 +1620,8 @@ class TUIApp:
             if key == "escape" or key == "ctrl+p":
                 self.overlay = None
                 self.overlay_query = ""
-            elif key == "up":
-                self.overlay_index = max(0, self.overlay_index - 1)
-            elif key == "down":
-                self.overlay_index = min(max(0, len(self._filtered_commands()) - 1), self.overlay_index + 1)
+            elif key in {"up", "down", "home", "end", "pageup", "pagedown"}:
+                self.overlay_index = self._dialog_selection(key, self.overlay_index, len(self._filtered_commands()))
             elif key == "enter":
                 rows = self._filtered_commands()
                 if rows:
@@ -1623,14 +1637,9 @@ class TUIApp:
             if key == "escape":
                 self.overlay = None
                 self.overlay_query = ""
-            elif key == "up":
-                self.cards_candidate_index = max(0, self.cards_candidate_index - 1)
-            elif key == "down":
+            elif key in {"up", "down", "home", "end", "pageup", "pagedown"}:
                 records, _ = self.store.snapshot()
-                self.cards_candidate_index = min(
-                    max(0, len(self._card_candidates(records)) - 1),
-                    self.cards_candidate_index + 1,
-                )
+                self.cards_candidate_index = self._dialog_selection(key, self.cards_candidate_index, len(self._card_candidates(records)))
             elif key == "enter":
                 records, _ = self.store.snapshot()
                 candidates = self._card_candidates(records)
@@ -1638,7 +1647,7 @@ class TUIApp:
                     index = min(self.cards_candidate_index, len(candidates) - 1)
                     self._assign_card(candidates[index].reading.key)
                 else:
-                    self._message("No matching live sensors")
+                    self._message("No matching readings")
             elif key == "backspace":
                 self.overlay_query = self.overlay_query[:-1]
                 self.cards_candidate_index = 0
@@ -1814,6 +1823,16 @@ class TUIApp:
             return
         self._dispatch_by_key(key)
 
+    def _dialog_selection(self, key: str, index: int, count: int) -> int:
+        last = max(0, count - 1)
+        if key == "home":
+            return 0
+        if key == "end":
+            return last
+        amount = self._page_sizes.get(self.overlay or "", 1) if key in {"pageup", "pagedown"} else 1
+        direction = -1 if key in {"up", "pageup"} else 1
+        return min(last, max(0, index + direction * max(1, amount)))
+
     def _dispatch_by_key(self, key: str) -> None:
         for command in COMMANDS:
             if key in command.keys:
@@ -1949,6 +1968,8 @@ class TUIApp:
             return
         target = tile or (self.focused_tile if self.view == "dashboard" else self.view)
         amount = 6 if page else 3
+        if page and target in {"help", "source"}:
+            amount = self._page_sizes.get(target, 1)
         self.tile_scroll[target] = max(0, self.tile_scroll.get(target, 0) + delta * amount)
         self._selection_scroll_pending.discard(target)
 
@@ -2373,6 +2394,16 @@ class TUIApp:
                 self._dispatch("theme.cancel")
             if not self.config_error:
                 self._save()
+        if self.save_error:
+            # A first failure can occur during the final save, after the last
+            # canvas has disappeared. Report it only after terminal restoration
+            # and worker cleanup, including under legacy Windows code pages.
+            message = f"HWiNFOterm: {_safe_text(self.save_error)}\n"
+            encoding = getattr(sys.stderr, "encoding", None)
+            if encoding:
+                message = message.encode(encoding, errors="backslashreplace").decode(encoding)
+            sys.stderr.write(message)
+            return 2
         return 0
 
     def _refresh_delay(self, status: SourceStatus) -> float:
@@ -2434,6 +2465,7 @@ class TUIApp:
                 self._draw_footer(canvas, width, height, records, status)
             if self.overlay:
                 self._draw_overlay(canvas, width, height, records)
+                self._draw_overlay_notice(canvas, width, height)
         output, self.previous_frame = canvas.render(self.theme, self.previous_frame)
         if output:
             sys.stdout.write(output)
@@ -4229,6 +4261,7 @@ class TUIApp:
             "This is a native terminal dashboard. HWiNFOterm reads HWiNFO SM2 and does not install a background service.",
             "The Dashboard is a persistent tile workspace: focus, hide, restore, maximize, reorder, and resize its splits.",
             "All application commands appear in the mouse-operable command palette (Ctrl+P or the top-right Commands button).",
+            "Command and card pickers: arrows select; Home/End jump to first/last; PageUp/PageDown move by visible rows. Enter runs/assigns; Escape cancels; Ctrl+A clears search.",
             "",
             "1 Dashboard   2 Sensors   3 History   7 Recent   8 Cards   4 Alerts   5 Theme   6 Source   ? Help",
             "Tab focus   M maximize   H hide   R restore   V move tile   0 reset layout   [ ] / - = adjust splits",
@@ -4290,6 +4323,7 @@ class TUIApp:
     def _draw_text_page(self, canvas: Canvas, width: int, height: int, paragraphs: list[str], target: str) -> None:
         lines = [line for paragraph in paragraphs for line in self._wrap_info_line(paragraph, width - 4)]
         capacity = max(0, height - 7)
+        self._page_sizes[target] = max(1, capacity)
         offset = self._list_offset(target, len(lines), capacity)
         for index, line in enumerate(lines[offset:offset + capacity]):
             role = "accent.secondary" if line.startswith(("Provider:", "State:", "1 Dashboard", "Cards:", "Alerts:")) else "text.secondary"
@@ -4344,6 +4378,50 @@ class TUIApp:
             self._draw_history_group_delete(canvas, width, height)
         elif self.overlay == "event_detail":
             self._draw_event_detail(canvas, width, height)
+
+    def _draw_overlay_notice(self, canvas: Canvas, width: int, height: int) -> None:
+        """Keep dialog feedback outside even the minimum-size modal border."""
+        if not self.overlay:
+            return
+        if time.monotonic() < self.status_deadline and self.status_message:
+            notice, role = self.status_message, "status.warning"
+        elif self.save_error or self.config_error:
+            notice, role = self.save_error or self.config_error, "status.warning"
+        else:
+            hints = {
+                "palette": "↑↓ PgUp/PgDn Home/End  Enter/Esc",
+                "cards_edit": "↑↓ PgUp/PgDn Home/End  Enter/Esc",
+                "filter": "Ctrl+A clear  Enter apply  Esc cancel",
+                "watch_form": "Tab next  Ctrl+A clear  Ctrl+S save",
+                "settings": "Tab next  Ctrl+A clear  Enter apply",
+                "theme_hex": "Ctrl+A clear  Enter apply  Esc cancel",
+                "history_group_name": "Ctrl+A clear  Enter save  Esc cancel",
+                "history_groups": "↑↓ metric  Space toggle  Esc close",
+                "history_group_delete": "Enter delete  Esc cancel",
+                "watch_delete": "Enter delete  Esc cancel",
+                "event_detail": "↑↓ scroll  Enter history  Esc close",
+            }
+            notice, role = hints.get(self.overlay, "Esc close"), "text.secondary"
+        canvas.fill(0, height - 1, width, " ", role, "surface.base")
+        canvas.put(1, height - 1, notice, role, "surface.base", role != "text.secondary", max_width=width - 2)
+
+    def _search_tail(self, text: str, width: int) -> str:
+        """Display the editing end without splitting a wide/combining glyph."""
+        value = _safe_text(text)
+        if sum(cell_width(char) for char in value) <= width:
+            return value
+        remaining = max(0, width - 1)
+        tail = []
+        for char in reversed(value):
+            size = cell_width(char)
+            if size > remaining:
+                break
+            tail.append(char)
+            remaining -= size
+        value = "".join(reversed(tail))
+        while value and cell_width(value[0]) == 0:
+            value = value[1:]
+        return ("<" if self.ascii_only else "…") + value
 
     def _draw_event_detail(self, canvas: Canvas, width: int, height: int) -> None:
         event = self.event_detail
@@ -4435,12 +4513,14 @@ class TUIApp:
             box_height,
             "ADD SENSOR CARD" if self.cards_edit_append else "SET CARD SENSOR",
         )
-        prompt_label = "Search live sensors:"
+        prompt_label = "Search readings:"
         canvas.put(x + 2, y + 2, prompt_label, "text.secondary", "surface.raised")
         canvas.fill(x + 2, y + 3, box_width - 4, " ", "text.primary", "surface.tile")
-        canvas.put(x + 3, y + 3, self.overlay_query or "type to filter by sensor, reading, unit, or key…", "text.primary" if self.overlay_query else "text.disabled", "surface.tile", max_width=box_width - 6)
+        search = self._search_tail(self.overlay_query, box_width - 6) if self.overlay_query else "type to filter by sensor, reading, unit, or key…"
+        canvas.put(x + 3, y + 3, search, "text.primary" if self.overlay_query else "text.disabled", "surface.tile", max_width=box_width - 6)
         visible_rows = max(1, box_height - 6)
-        self.cards_candidate_index = min(self.cards_candidate_index, max(0, len(candidates) - 1))
+        self._page_sizes["cards_edit"] = visible_rows
+        self.cards_candidate_index = min(max(0, self.cards_candidate_index), max(0, len(candidates) - 1))
         first = max(0, min(max(0, len(candidates) - visible_rows), self.cards_candidate_index - visible_rows + 1))
         for offset, record in enumerate(candidates[first : first + visible_rows]):
             index = first + offset
@@ -4452,11 +4532,12 @@ class TUIApp:
             canvas.put(x + 2, row_y, text, "text.primary" if selected else "text.secondary", background, selected, max_width=box_width - 4)
             self._register(x + 1, row_y, box_width - 2, 1, "cards_candidate", reading.key)
         if not candidates:
-            canvas.put(x + 2, y + 5, "No live readings match. Clear the search or wait for HWiNFO.", "text.disabled", "surface.raised", max_width=box_width - 4)
+            canvas.put(x + 2, y + 4, "No readings match.", "text.disabled", "surface.raised", max_width=box_width - 4)
+            canvas.put(x + 2, y + 5, "Clear search or check Source.", "text.disabled", "surface.raised", max_width=box_width - 4)
         footer_y = y + box_height - 2
-        canvas.put(x + 2, footer_y, "↑↓ choose · Enter assign · Esc cancel", "text.disabled", "surface.raised", max_width=box_width - 4)
+        canvas.put(x + 2, footer_y, "Enter assign", "text.disabled", "surface.raised", max_width=box_width - 4)
         if not self.cards_edit_append:
-            remove = "[ Remove card ]"
+            remove = "[Remove card]"
             remove_x = x + box_width - len(remove) - 2
             canvas.put(remove_x, footer_y, remove, "status.error", "surface.raised", True)
             self._register(remove_x, footer_y, len(remove), 1, "cards_remove")
@@ -4465,10 +4546,12 @@ class TUIApp:
         commands = self._filtered_commands()
         box_height = min(height - 2, max(11, min(19, len(commands) + 5)))
         x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(76, width - 4), box_height, "COMMAND PALETTE")
-        prompt = "> " + self.overlay_query
+        prompt = "> " + self._search_tail(self.overlay_query, box_width - 8)
         canvas.fill(x + 2, y + 2, box_width - 4, " ", "text.primary", "surface.tile")
         canvas.put(x + 3, y + 2, prompt, "text.primary", "surface.tile", max_width=box_width - 6)
         visible_rows = max(1, box_height - 5)
+        self._page_sizes["palette"] = visible_rows
+        self.overlay_index = min(max(0, self.overlay_index), max(0, len(commands) - 1))
         first = max(0, min(max(0, len(commands) - visible_rows), self.overlay_index - visible_rows + 1))
         for offset, command in enumerate(commands[first : first + visible_rows]):
             row_y = y + 3 + offset
@@ -4488,7 +4571,8 @@ class TUIApp:
         x, y, box_width, box_height = self._overlay_box(canvas, width, height, min(64, width - 4), 9, "FILTER SENSORS")
         canvas.put(x + 2, y + 2, "Words or phrases; kind:fan -sensor:gpu", "text.secondary", "surface.raised", max_width=box_width - 4)
         canvas.fill(x + 2, y + 3, box_width - 4, " ", "text.primary", "surface.tile")
-        canvas.put(x + 3, y + 3, self.overlay_query or "type to search…", "text.primary" if self.overlay_query else "text.disabled", "surface.tile", max_width=box_width - 6)
+        search = self._search_tail(self.overlay_query, box_width - 6) if self.overlay_query else "type to search…"
+        canvas.put(x + 3, y + 3, search, "text.primary" if self.overlay_query else "text.disabled", "surface.tile", max_width=box_width - 6)
         label = "[ Apply · Enter ]"
         canvas.put(x + 2, y + box_height - 2, label, "status.success", "surface.raised", True)
         self._register(x + 2, y + box_height - 2, len(label), 1, "filter_apply")

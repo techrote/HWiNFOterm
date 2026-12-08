@@ -16,14 +16,14 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Iterator, TextIO
+from typing import Any, BinaryIO, Callable, Iterator, TextIO
 
 from . import __version__
-from .hwinfo import MAX_READING_COUNT, ReadRecoveryGuard, Reading, SharedMemoryError, Snapshot
+from .hwinfo import MAX_READING_COUNT, MAX_READING_KEY_LENGTH, ReadRecoveryGuard, Reading, SharedMemoryError, Snapshot
 from .model import TelemetryStore
-from .queries import compile_query, matches_reading
+from .queries import QueryTerm, compile_query, matches_reading
 from .terminal import _safe_text
 
 
@@ -72,8 +72,11 @@ def snapshot_document(snapshot: Snapshot, provider: str, observed_at: float) -> 
 
 def select_snapshot(snapshot: Snapshot, query: str = "", keys: tuple[str, ...] = ()) -> Snapshot:
     """Intersect stable keys with the same sensor query used by the dashboard."""
-    selected = set(keys)
-    terms = compile_query(query)
+    return _select_snapshot(snapshot, compile_query(query), set(keys))
+
+
+def _select_snapshot(snapshot: Snapshot, terms: tuple[QueryTerm, ...], selected: set[str]) -> Snapshot:
+    """Apply one precompiled selection throughout a streaming operation."""
     readings = {}
     for key, reading in snapshot.readings.items():
         if selected and key not in selected:
@@ -128,7 +131,7 @@ def _reading(raw: Any) -> Reading:
     if any(key not in raw for key in required):
         raise SessionError("reading is missing a required field")
     return Reading(
-        key=_string(raw["key"], "reading key", 128, empty=False),
+        key=_string(raw["key"], "reading key", MAX_READING_KEY_LENGTH, empty=False),
         sensor_id=_integer(raw["sensor_id"], "sensor_id"),
         sensor_instance=_integer(raw["sensor_instance"], "sensor_instance"),
         reading_id=_integer(raw["reading_id"], "reading_id"),
@@ -150,7 +153,7 @@ def _selection(raw: Any) -> tuple[str, tuple[str, ...]]:
     keys = raw.get("keys", [])
     if not isinstance(keys, list) or len(keys) > MAX_READING_COUNT:
         raise SessionError(f"selection keys must be a list of at most {MAX_READING_COUNT} items")
-    selected = tuple(dict.fromkeys(_string(key, "selection key", 128, empty=False) for key in keys))
+    selected = tuple(dict.fromkeys(_string(key, "selection key", MAX_READING_KEY_LENGTH, empty=False) for key in keys))
     return query, selected
 
 
@@ -328,6 +331,17 @@ class SessionReader:
                 raise SessionError(f"line {self.line}: {exc}") from exc
 
 
+@dataclass(frozen=True, slots=True)
+class _RecordingProgress:
+    bytes_written: int = 0
+    recorded_elapsed: float = 0.0
+    snapshots: int = 0
+    fresh_samples: int = 0
+    errors: int = 0
+    complete: bool = False
+    end_reason: str = ""
+
+
 class SessionWriter:
     """Exclusive-create writer; each complete observation is flushed to disk."""
 
@@ -341,8 +355,18 @@ class SessionWriter:
         self.created_at = _timestamp(created_at, "created_at") if created_at is not None else None
         self.max_bytes = _recording_budget(max_bytes)
         self.selection_query, self.selection_keys = _selection({"query": query, "keys": list(keys)})
-        self.bytes_written = 0
-        self.file: TextIO | None = None
+        self._progress = _RecordingProgress()
+        self._pending_write = False
+        self.file: BinaryIO | None = None
+
+    @property
+    def progress(self) -> _RecordingProgress:
+        """The complete on-disk prefix, independent of caller bookkeeping."""
+        return self._progress
+
+    @property
+    def bytes_written(self) -> int:
+        return self._progress.bytes_written
 
     def __enter__(self) -> "SessionWriter":
         header = {
@@ -359,9 +383,11 @@ class SessionWriter:
         # Validate metadata and its end-marker allowance before creating a file.
         encoded = self._encode(header)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.file = self.path.open("x", encoding="utf-8", newline="\n")
+        # Raw binary writes leave no hidden text-buffer tail to flush after an
+        # interrupted write has been rolled back to its previous byte offset.
+        self.file = self.path.open("xb", buffering=0)
         try:
-            self._write_encoded(encoded)
+            self._write_encoded(encoded, header)
         except BaseException:
             self.file.close()
             self.file = None
@@ -382,15 +408,52 @@ class SessionWriter:
             raise SessionError("observation exceeds the recording record size limit")
         return encoded
 
-    def _write_encoded(self, encoded: str) -> None:
-        self.file.write(encoded)
-        self.file.flush()
-        self.bytes_written += len(encoded)
+    def _write_encoded(self, encoded: str, document: dict[str, Any]) -> None:
+        previous = self._progress
+        kind = document.get("type")
+        committed = _RecordingProgress(
+            bytes_written=previous.bytes_written + len(encoded),
+            recorded_elapsed=document.get("elapsed", previous.recorded_elapsed),
+            snapshots=previous.snapshots + int(kind == "snapshot"),
+            fresh_samples=previous.fresh_samples + int(kind == "snapshot" and document.get("fresh") is True),
+            errors=previous.errors + int(kind == "error"),
+            complete=kind == "end",
+            end_reason=(document.get("limit") or document.get("reason", "")) if kind == "end" else "",
+        )
+        self._pending_write = True
+        try:
+            remaining = memoryview(encoded.encode("ascii"))
+            while remaining:
+                written = self.file.write(remaining)
+                if written is None or written <= 0:
+                    raise OSError("Could not write a complete recording record")
+                remaining = remaining[written:]
+            self.file.flush()
+            # One immutable assignment also covers interruption after a whole
+            # record is written but before capture updates its own counters.
+            self._progress = committed
+            self._pending_write = False
+        except BaseException:
+            self._pending_write = True
+            self._progress = previous
+            try:
+                self.file.seek(previous.bytes_written)
+                self.file.truncate(previous.bytes_written)
+            except BaseException as rollback_error:
+                raise OSError("Could not restore the recording's last complete record; capture is incomplete") from rollback_error
+            self._pending_write = False
+            raise
 
     def write(self, document: dict[str, Any], *, reserve_end: bool = True) -> None:
         if self.file is None:
             raise RuntimeError("recording is not open")
-        self._write_encoded(self._encode(document, reserve_end=reserve_end))
+        if self._pending_write:
+            # A second interrupt may abort rollback itself. Never append an
+            # apparently valid EOF onto a prefix whose boundary is uncertain.
+            raise OSError("A recording write is incomplete; cannot append another record")
+        if self.progress.complete:
+            raise SessionError("recording already has a completed end marker")
+        self._write_encoded(self._encode(document, reserve_end=reserve_end), document)
 
     def snapshot(self, snapshot: Snapshot, elapsed: float, observed_at: float, state: str, fresh: bool) -> None:
         document = snapshot_document(snapshot, self.provider, observed_at)
@@ -439,8 +502,8 @@ def capture_session(
     ``samples`` bounds polling attempts, including failed ones.  Scheduling is
     monotonic; slow provider reads skip missed deadlines instead of busy looping.
     The caller handles filesystem errors without overwriting existing sessions.
-    A size stop ends the recorded timeline at its last included event; elapsed
-    capture time can be longer because the next observation did not fit.
+    A size stop or interruption ends the timeline at its last included event;
+    elapsed capture time can be longer because an observation was omitted.
     """
     interval, stale_after = _recording_timing(interval, stale_after)
     if duration is not None:
@@ -460,11 +523,15 @@ def capture_session(
     next_poll = started
     with SessionWriter(path, provider, interval, stale_after, created_at=started_wall,
                        max_bytes=max_bytes, query=query, keys=keys) as writer:
+        terms, selected = compile_query(writer.selection_query), set(writer.selection_keys)
         try:
             while True:
                 result.attempts += 1
                 try:
                     snapshot = recovery.read(read)
+                    # A custom provider may reuse its mutable map after return.
+                    # Persist the same captured frame that freshness accepted.
+                    snapshot = Snapshot(snapshot.poll_time, dict(snapshot.readings))
                 except (SharedMemoryError, OSError, ValueError, OverflowError) as exc:
                     message = str(exc) if isinstance(exc, SharedMemoryError) else f"Shared-memory read failed: {type(exc).__name__}: {exc}"
                     store.source_error(message)
@@ -478,7 +545,7 @@ def capture_session(
                     status = store.source_status()
                     state = "demo" if provider == "simulated-demo" and status.state == "connected" else status.state
                     event_elapsed = time.monotonic() - started
-                    writer.snapshot(select_snapshot(snapshot, query, keys), event_elapsed, observed_at, state, fresh)
+                    writer.snapshot(_select_snapshot(snapshot, terms, selected), event_elapsed, observed_at, state, fresh)
                     result.recorded_elapsed = event_elapsed
                     result.snapshots += 1
                     result.fresh_samples += int(fresh)
@@ -506,10 +573,24 @@ def capture_session(
         except _RecordingLimitReached:
             result.reason = "size"
         result.elapsed = time.monotonic() - started
-        if result.reason != "size":
-            result.recorded_elapsed = result.elapsed
-        writer.finish(result.recorded_elapsed, result.reason)
-        result.bytes_written = writer.bytes_written
+        result.recorded_elapsed = (writer.progress.recorded_elapsed if result.reason in {"size", "interrupted"}
+                                   else result.elapsed)
+        try:
+            writer.finish(result.recorded_elapsed, result.reason)
+        except KeyboardInterrupt:
+            # A first interrupt during EOF gets one clean finalization attempt.
+            # A second interrupt may abort it, leaving an explicit valid prefix.
+            # If EOF already committed, never append a second end record.
+            if not writer.progress.complete:
+                if result.reason == "interrupted":
+                    raise
+                result.reason = "interrupted"
+                result.elapsed = time.monotonic() - started
+                writer.finish(writer.progress.recorded_elapsed, result.reason)
+        progress = writer.progress
+        result.snapshots, result.fresh_samples, result.errors = progress.snapshots, progress.fresh_samples, progress.errors
+        result.recorded_elapsed, result.reason = progress.recorded_elapsed, progress.end_reason
+        result.bytes_written = progress.bytes_written
     return result
 
 
@@ -542,11 +623,18 @@ def inspect_session(path: Path, *, include_statistics: bool = False, query: str 
     with SessionReader(path) as reader:
         summary = SessionSummary(reader.header)
         analysis = SessionStatistics(reader.header.stale_after) if include_statistics else None
+        terms, selected = compile_query(query), set(keys)
         stale_latched = False
         for event in reader:
             if analysis is not None:
                 try:
-                    analysis.observe(event)
+                    # Select by the metadata at each observation, not the last
+                    # label seen for an entire series. Keep empty fresh frames
+                    # and all error/time boundaries so excluded intervals do
+                    # not acquire held-value coverage.
+                    analysis_event = (replace(event, snapshot=_select_snapshot(event.snapshot, terms, selected))
+                                      if event.snapshot is not None and (terms or selected) else event)
+                    analysis.observe(analysis_event)
                 except ValueError as exc:
                     raise SessionError(str(exc)) from exc
             summary.elapsed = event.elapsed
@@ -584,10 +672,7 @@ def inspect_session(path: Path, *, include_statistics: bool = False, query: str 
                 summary.last_state = "stale"
         summary.complete = reader.complete
         if analysis is not None:
-            terms, selected = compile_query(query), set(keys)
-            allowed = {identity for identity, value in analysis.series.items()
-                       if (not selected or value.reading.key in selected) and matches_reading(value.reading, terms)}
-            summary.statistics = [row for row in analysis.documents() if (row["key"], row["unit"], row["kind"]) in allowed]
+            summary.statistics = analysis.documents()
         return summary
 
 
@@ -647,12 +732,13 @@ def export_csv(source: Path, destination: Path, *, query: str = "", keys: tuple[
     """
     inspect_session(source)
     rows_written = 0
+    terms, selected = compile_query(query), set(keys)
     with SessionReader(source) as reader, _new_csv_file(destination) as output:
         writer = csv.writer(output)
         writer.writerow(("elapsed_seconds", "observed_at_utc", "provider", "source_state", "fresh", "key", "sensor", "label", "unit", "kind", "value", "minimum", "maximum", "average", "error"))
         for event in reader:
             if event.snapshot is not None:
-                snapshot = select_snapshot(event.snapshot, query, keys)
+                snapshot = _select_snapshot(event.snapshot, terms, selected)
                 for reading in sorted(snapshot.readings.values(), key=lambda row: row.key):
                     writer.writerow((
                         event.elapsed, _iso_timestamp(event.observed_at), reader.header.provider,
@@ -803,16 +889,31 @@ class ReplayThread:
         if self.thread.is_alive() and threading.current_thread() is not self.thread:
             self.thread.join(timeout=2.0)
 
+    def _stop_requested(self) -> bool:
+        with self._timing_lock:
+            return self._stopped
+
     def _run(self) -> None:
+        if self._stop_requested():
+            return
         try:
             with SessionReader(self.path) as reader:
                 with self._timing_lock:
+                    if self._stopped:
+                        return
                     self._info = ReplayInfo(header=reader.header)
                     self._wall_origin = reader.header.created_at
                     self._started = self._anchor_monotonic = time.monotonic()
-                self.store.set_limits(self.store.history_seconds, reader.header.stale_after)
+                # Preserve a concurrent display/retention edit while installing
+                # authoritative timing from the recording's header.
+                with self.store.lock:
+                    if self._stop_requested():
+                        return
+                    self.store.set_limits(self.store.history_seconds, reader.header.stale_after)
                 end_reason = "incomplete"
                 for event in reader:
+                    if self._stop_requested():
+                        return
                     with self._timing_lock:
                         self._next_elapsed = event.elapsed
                     while True:
@@ -826,27 +927,47 @@ class ReplayThread:
                             if not self._paused and self._clock_locked(time.monotonic()) >= event.elapsed:
                                 self.elapsed = event.elapsed
                                 break
-                    if event.snapshot is not None:
-                        self.store.ingest(event.snapshot, self._wall_origin + event.elapsed, monotonic_at=event.elapsed,
-                                          recorded_fresh=event.fresh)
-                        if event.state == "stale":
-                            self.store.source_stale("REPLAY: recorded provider was stale")
-                    elif event.kind == "error":
-                        self.store.source_error(f"REPLAY: {event.message}")
-                    elif event.kind == "end":
-                        end_reason = event.limit or event.reason
+                    # Check after acquiring the store lock as well: another
+                    # consumer may have held it longer than stop()'s bounded
+                    # join, leaving this observation queued for application.
+                    with self.store.lock:
+                        if self._stop_requested():
+                            return
+                        if event.snapshot is not None:
+                            self.store.ingest(event.snapshot, self._wall_origin + event.elapsed, monotonic_at=event.elapsed,
+                                              recorded_fresh=event.fresh)
+                            if event.state == "stale":
+                                self.store.source_stale("REPLAY: recorded provider was stale")
+                        elif event.kind == "error":
+                            self.store.source_error(f"REPLAY: {event.message}")
+                        elif event.kind == "end":
+                            end_reason = event.limit or event.reason
+                    if self._stop_requested():
+                        return
                     self.store.notify_update(self.on_update)
+                    # A reentrant observer may stop its own worker. Do not
+                    # request the next record (or publish EOF) after it returns.
+                    if self._stop_requested():
+                        return
+                with self.store.lock:
+                    with self._timing_lock:
+                        if self._stopped:
+                            return
+                        self.finished = True
+                        self._paused = False
+                        self._info = ReplayInfo(reader.header, reader.complete, end_reason)
+                    suffix = "complete" if reader.complete else "incomplete recording"
+                    self.store.complete_replay(f"REPLAY ENDED · historical data · {suffix}")
+                if not self._stop_requested():
+                    self.store.notify_update(self.on_update)
+        except (OSError, SessionError) as exc:
+            with self.store.lock:
                 with self._timing_lock:
+                    if self._stopped:
+                        return
                     self.finished = True
                     self._paused = False
-                    self._info = ReplayInfo(reader.header, reader.complete, end_reason)
-                suffix = "complete" if reader.complete else "incomplete recording"
-                self.store.complete_replay(f"REPLAY ENDED · historical data · {suffix}")
+                    self._info = ReplayInfo(self._info.header, False, "invalid")
+                self.store.source_error(f"Replay failed: {_safe_text(str(exc))}")
+            if not self._stop_requested():
                 self.store.notify_update(self.on_update)
-        except (OSError, SessionError) as exc:
-            with self._timing_lock:
-                self.finished = True
-                self._paused = False
-                self._info = ReplayInfo(self._info.header, False, "invalid")
-            self.store.source_error(f"Replay failed: {_safe_text(str(exc))}")
-            self.store.notify_update(self.on_update)

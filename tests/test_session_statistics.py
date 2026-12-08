@@ -128,6 +128,61 @@ class SessionStatisticsTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(len(json.loads(output.getvalue())["statistics"]), 1)
 
+    def test_label_filter_excludes_renamed_intervals_before_matching_again(self):
+        self.write([(0, 10.0, True, {"label": "Selected temperature"}),
+                    (2, 1000.0, True, {"label": "Unrelated temperature"}),
+                    (4, 30.0, True, {"label": "Selected temperature"})], 6)
+        summary = inspect_session(self.path, include_statistics=True, query="label:selected")
+        row, = summary.statistics
+        self.assertEqual(summary.snapshots, 3)
+        self.assertEqual(summary.fresh_samples, 3)
+        self.assertEqual(row["samples"], 2)
+        self.assertEqual((row["observed_minimum"], row["observed_maximum"]), (10.0, 30.0))
+        self.assertEqual(row["covered_seconds"], 4.0)
+        self.assertEqual(row["sample_mean"], 20.0)
+        self.assertEqual(row["time_weighted_mean"], 20.0)
+        self.assertAlmostEqual(row["coverage_fraction"], 4 / 6)
+
+    def test_last_nonmatching_label_does_not_erase_earlier_matching_statistics(self):
+        self.write([(0, 10.0, True, {"label": "Selected temperature"}),
+                    (2, 1000.0, True, {"label": "Unrelated temperature"})], 4)
+        summary = inspect_session(self.path, include_statistics=True, query="label:selected")
+        row, = summary.statistics
+        self.assertEqual(row["label"], "Selected temperature")
+        self.assertEqual(row["samples"], 1)
+        self.assertEqual(row["covered_seconds"], 2.0)
+        self.assertEqual(row["time_weighted_mean"], 10.0)
+        # Filtering analysis does not rewrite the recording's final snapshot.
+        self.assertEqual(summary.last_snapshot.readings["cpu:temp"].label, "Unrelated temperature")
+
+    def test_nonfresh_matching_payload_cannot_reenter_an_excluded_interval(self):
+        self.write([(0, 10.0, True, {"label": "Selected temperature"}),
+                    (1, 20.0, True, {"label": "Unrelated temperature"}),
+                    (2, 999.0, False, {"label": "Selected temperature"}),
+                    (3, 30.0, True, {"label": "Selected temperature"})], 4)
+        row, = inspect_session(self.path, include_statistics=True, query="label:selected").statistics
+        self.assertEqual(row["samples"], 2)
+        self.assertEqual(row["covered_seconds"], 2.0)
+        self.assertEqual(row["time_weighted_mean"], 20.0)
+        self.assertEqual(row["observed_maximum"], 30.0)
+
+    def test_summary_records_analysis_selection_separately_from_capture_policy(self):
+        self.write([(0, 20.0, True, {}), (1, 68.0, True, {"unit": "°F"})], 2)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            result = main(["--replay", str(self.path), "--summary", "--json",
+                           "--filter", "kind:temperature", "--sensor", "cpu:temp", "--sensor", "cpu:temp"])
+        document = json.loads(output.getvalue())
+        self.assertEqual(result, 0)
+        self.assertEqual(document["capture_selection"], {"query": "", "keys": []})
+        self.assertEqual(document["analysis_selection"], {"query": "kind:temperature", "keys": ["cpu:temp"]})
+        self.assertEqual((document["distinct_readings"], document["selected_readings"], document["selected_series"]), (1, 1, 2))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(main(["--replay", str(self.path), "--summary", "--filter", "kind:power"]), 0)
+        self.assertIn("Analysed: 0 readings", output.getvalue())
+        self.assertIn("No fresh readings matched", output.getvalue())
+
     def test_statistics_bound_separate_series_even_if_one_key_changes_units_repeatedly(self):
         self.write([(index, 10.0, True, {"unit": f"unit{index}"}) for index in range(3)], 3)
         with patch("hwinfo_term.session_stats.MAX_READING_COUNT", 2), self.assertRaisesRegex(SessionError, "series"):
