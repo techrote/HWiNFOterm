@@ -12,7 +12,7 @@ HWiNFOterm 0.2 adds offline session capture and review, more complete keyboard c
 
 An explicit `--state-dir` is used exactly as supplied in every mode. This lets you keep separate layouts for different machines or sessions. Replay does not open the HWiNFO mapping, and it does not evaluate threshold watches against historical samples.
 
-Python 3.11 or newer is required. `Start-HWiNFOterm.cmd` works directly from a source checkout or extracted portable package; package installation and internet access are optional. On Linux, use `python hwinfo-term.py` with demo or recorded data. If you installed the Python package, `hwinfo-term` is the equivalent command.
+Python 3.11 or newer is required. The optional Windows x64 standalone bundle includes its own private runtime; use its root `Start-HWiNFOterm.cmd` with `runtime/` and `application/` kept together. A source checkout or the smaller portable package uses an already-installed Python. Package installation and internet access are optional. On Linux, use `python hwinfo-term.py` with demo or recorded data. If you installed the Python package, `hwinfo-term` is the equivalent command.
 
 For live monitoring, open the HWiNFO Sensors window and enable Shared Memory Support. The Source tab (`6`) shows connection information. HWiNFOterm never turns on Shared Memory Support or changes HWiNFO's license settings.
 
@@ -55,6 +55,8 @@ Press `2` for Sensors or focus the dashboard's sensor tile. `/` edits the search
 
 Supported fields are `sensor:`, `label:`, `kind:`, `unit:` and `key:`. Cards' assignment search uses the same query language. The separate `K` type selector, `L` availability selector and `O` pinned-only toggle combine with the text search. `Ctrl+L` clears all of these filters when you want the complete catalog again.
 
+Sensor and card queries accept up to 4,096 characters. Oversized insertions are rejected as a whole, with visible feedback and the existing draft retained.
+
 `S` cycles sorting by category, device, label and value. Value sorting groups readings by unit before comparing numbers, so temperatures, percentages and fan speeds do not compete in one numerical ranking. `L` cycles all readings, available values and readings with a stale, missing or unavailable state. All these catalog preferences persist with the layout.
 
 For scripting, list stable keys with `--scan` and select exact keys with repeated `--sensor` options:
@@ -88,11 +90,15 @@ Cards (`8`) keeps its own ordered assignments. It initially copies Recent but ca
 
 Keyboard selection follows off-screen cards. Moving a card preserves the relative order of the other cards. A saved assignment whose reading is absent remains an editable placeholder, so a temporary hardware or provider change does not silently delete the slot.
 
+Tile and chart resize gestures preview their geometry and commit on mouse release. Opening a dialog, switching views, resizing the terminal or losing focus cancels an unfinished resize.
+
 Cards and Recent remain usable at 40×10 with compact current values, explicit source/missing states and a sparkline. The Recent toolbar retains the active group name in that narrow layout.
 
 `F2` hides or reveals the title, tabs, source row and footer. Current values continue to identify stale, unavailable or missing readings when the header is hidden. `Ctrl+P` opens the searchable command palette; `?` opens help.
 
 Bracketed clipboard paste inserts text into the active search or editable field without interpreting its embedded characters as dashboard shortcuts. Outside an editable field it is ignored. An oversized paste is rejected as a whole. Theme and palette lists support `Home`, `End` and wheel navigation; the Recent group manager also supports `PageUp` and `PageDown`, including in compact terminals.
+
+Command searches and numeric drafts allow 128 characters; group names allow 32. Numeric paste accepts a complete finite value and displays an exact round-trip representation. Typed numeric text remains in the draft until it is applied. Input-limit and validation feedback remains visible in compact dialogs.
 
 On Theme (`5`), `E` opens the palette composer. Edits preview immediately; `Enter` commits the preview and `Escape` discards it while Theme is active. Navigating to another view or changing colour/ASCII settings with F3 preserves the in-memory draft. **Commit palette preview** and **Cancel palette preview** remain explicit command-palette actions from other views.
 
@@ -140,7 +146,7 @@ These are examples for demonstrating the controls, not recommended hardware limi
 
 Within the watch form, `D` switches direction, `Tab` / `Shift+Tab` moves between fields, `Ctrl+A` clears the active field, and `Ctrl+S` saves. On Alerts (`4`), `Enter` edits the selected watch, `Space` pauses or resumes it, and `X` removes it.
 
-Pending duration requires fresh, continuous trigger evidence. A below-trigger sample, missed observation, stale reading, unavailable source or clock interruption restarts the pending timer. Once active, a watch remains active until fresh evidence reaches its rearm threshold. Pausing does not fabricate a clear event. If a reading's unit or kind changes, evaluation is blocked until you review the watch by editing it; this avoids applying an old Celsius threshold to a newly reported unit.
+Pending duration requires fresh, continuous trigger evidence. A sample that no longer meets the trigger condition, missed observation, stale reading, unavailable source or clock interruption restarts the pending timer. Once active, a watch remains active until fresh evidence reaches its rearm threshold. Pausing does not fabricate a clear event. Evaluation is blocked while a reading's unit or kind differs from the watch's saved expectation. Edit the watch to review changed metadata, or resume when the original metadata returns; pending duration must then be collected again from fresh observations.
 
 ### Review the event that triggered a watch
 

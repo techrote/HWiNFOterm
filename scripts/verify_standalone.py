@@ -22,6 +22,8 @@ from pathlib import Path
 from build_portable import _zip_bytes
 from build_standalone import LAUNCHER, runtime_lock, runtime_metadata
 from qualify_windows_console import qualify as qualify_console
+from qualify_windows_reader import qualify as qualify_reader
+from soak_windows_console import qualify as qualify_console_load
 from verify_portable import EXPECTED_FILES, _archive_files, _check_hashes, _json_cli, _read_archive_bytes, exercise_session_commands, inspect_archive as inspect_application
 
 
@@ -160,9 +162,15 @@ def qualify(path: Path, *, inspect_only: bool = False) -> dict[str, object]:
                 raise ValueError(f"Standalone launcher did not preserve its expected result: {completed.stderr}")
             if expected == 0 and json.loads(completed.stdout).get("provider") != "simulated-demo":
                 raise ValueError("Standalone launcher did not run the synthetic application")
+        reader = qualify_reader(application, python_executable=executable, environment=environment)
         native = qualify_console(application, python_executable=executable, environment=environment)
-        if native["python"] != interpreter["version"] or native["interpreter_sha256"] != interpreter["executable_sha256"]:
-            raise ValueError("Native console did not use the same bundled interpreter")
+        load = qualify_console_load(application, python_executable=executable, environment=environment, seconds=60.0, sensors=1000)
+        expected_application = manifest["files"]["application/hwinfo-term.pyz"]["sha256"]
+        for label, witness in (("reader", reader), ("console", native), ("console load", load)):
+            if (witness["python"] != interpreter["version"]
+                    or witness["interpreter_sha256"] != interpreter["executable_sha256"]
+                    or witness["application_sha256"] != expected_application):
+                raise ValueError(f"Native {label} did not use the same qualified application and bundled interpreter")
         # An incomplete bundle must fail instead of finding any Python on PATH.
         executable.rename(executable.with_suffix(".hidden"))
         missing = subprocess.run(
@@ -171,7 +179,8 @@ def qualify(path: Path, *, inspect_only: bool = False) -> dict[str, object]:
         )
         if missing.returncode != 2 or "Extract the entire Windows bundle" not in missing.stderr:
             raise ValueError("Incomplete standalone bundle did not fail with its extraction guidance")
-        report.update(result="pass", runtime_executed=True, interpreter=interpreter, native_console=native,
+        report.update(result="pass", runtime_executed=True, interpreter=interpreter, native_console=native, native_reader=reader,
+                      native_console_load=load,
                       system_python_removed_from_path=True, incomplete_bundle_has_no_python_fallback=True,
                       verified_launchers=["runtime/python.exe", "Start-HWiNFOterm.cmd"], verified_operations=operations)
     return report

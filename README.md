@@ -10,25 +10,32 @@ settings and compact palette editor, or start with `--demo` to explore them.
 
 ## Start
 
-Install Python 3.11 or newer, extract or clone this project, and open PowerShell in its folder:
+On Windows x64, the optional [standalone package](docs/windows-standalone.md) includes a private Python runtime. Extract its complete application ZIP and open PowerShell in that folder. To run from a source checkout instead, install Python 3.11 or newer and extract or clone this project.
 
 ```powershell
 .\Start-HWiNFOterm.cmd
 ```
 
-The launcher runs directly from this checkout with no pip installation, internet access or administrator rights. It prefers a usable local `.venv`, then tries the Windows Python launcher and `python`. To preview without HWiNFO, append `--demo`. On any supported platform, `python hwinfo-term.py --demo` starts the same application.
+The source launcher runs directly from this checkout with no pip installation, internet access or administrator rights. It prefers a usable local `.venv`, then tries the Windows Python launcher and `python`. The standalone launcher uses its bundled interpreter. To preview without HWiNFO, append `--demo`. From a source checkout or small portable folder, `python hwinfo-term.py --demo` also runs the application with an installed Python.
 
-If you prefer an installed `hwinfo-term` command, the optional `.\setup.ps1` creates a virtual environment and installs the package. To choose the interpreter for a new environment, use `.\setup.ps1 -Python "C:\Path\To\Python\python.exe"`; an existing usable `.venv` is reused. That installation may need internet access for Python build tools; direct launch and the portable package do not.
+From a source checkout, the optional `.\setup.ps1` creates a virtual environment and installs the `hwinfo-term` command. To choose the interpreter for a new environment, use `.\setup.ps1 -Python "C:\Path\To\Python\python.exe"`; an existing usable `.venv` is reused. That installation may need internet access for Python build tools; direct launch and the portable packages do not.
 
 Before starting HWiNFOterm, open HWiNFO's Sensors window and enable **Shared Memory Support**. The TUI starts in live HWiNFO mode. If the mapping is absent, inactive, or stops updating, it reports that state; it never fills the dashboard with synthetic readings unless `--demo` was explicitly requested.
 
-HWiNFOterm needs Python 3.11 or newer and a Windows Terminal session for live interactive monitoring. It uses the Python standard library and Windows shared-memory APIs; HWiNFO is not bundled. Demo mode and offline operations also run on Linux.
+Live interactive monitoring uses a Windows Terminal session. The application needs Python 3.11 or newer; the standalone Windows package supplies it. HWiNFOterm uses the Python standard library and Windows shared-memory APIs, and HWiNFO is not bundled. Demo mode and offline operations also run on Linux.
 
-### Portable evaluator
+### Portable packages
 
-A successful [Quality workflow](https://github.com/techrote/HWiNFOterm/actions/workflows/quality.yml) publishes a `HWiNFOterm-portable-<commit>` artifact. Download it, extract the contained `HWiNFOterm-…-portable.zip`, and run `Start-HWiNFOterm.cmd` from the fully extracted folder. **Python 3.11 or newer is still required**; this package includes the application, not an interpreter or HWiNFO. Its `hwinfo-term.pyz` is also directly runnable with Python.
+A successful [Quality workflow](https://github.com/techrote/HWiNFOterm/actions/workflows/quality.yml) publishes two application choices:
 
-The archive includes the complete monitoring guide for offline use and a SHA-256 manifest of every application module and payload file. The accompanying checksum file identifies the outer ZIP, and `portable-qualification.json` reports execution against that exact artifact. The source commit, tree and modified-checkout status are explicit; CI builds require a clean checkout. Package checks exercise demo and launcher paths and do not imply acceptance against a live HWiNFO installation.
+| Workflow artifact | Requirement | Start after extracting the contained application ZIP |
+| --- | --- | --- |
+| `HWiNFOterm-windows-x64-<commit>` | Windows 10 or newer on x64; Python is included | Root `Start-HWiNFOterm.cmd`; keep `runtime/` and `application/` together |
+| `HWiNFOterm-portable-<commit>` | Python 3.11 or newer already installed | `Start-HWiNFOterm.cmd`, or `python hwinfo-term.pyz` |
+
+Both contain the complete monitoring guide for offline use, source identity, payload manifests and SHA-256 checksums. The small package remains about half a megabyte; the Windows variant adds the pinned official CPython runtime and its unchanged license. The [standalone guide](docs/windows-standalone.md) explains extraction, offline reproduction, runtime provenance and the completed native qualification.
+
+The accompanying `portable-qualification.json` or `standalone-qualification.json` reports execution against that exact application ZIP. Source commit, tree and modified-checkout status are explicit; CI builds require a clean checkout. The standalone gate actually runs its bundled interpreter with system Python removed from `PATH`, checks module origins, exercises headless operations and the native console, and verifies that an incomplete bundle cannot silently use another Python. Package checks use synthetic data and do not imply acceptance against a live HWiNFO installation.
 
 ## Features
 
@@ -45,14 +52,14 @@ The archive includes the complete monitoring guide for offline use and a SHA-256
 - History charts include a slim right-side readout for the visible Y-axis peak and recorded maximum. Press `A` on History, Recent, Cards, or the focused dashboard History tile to show or hide 1-minute and 5-minute rolling averages; averages appear after each full window has been collected.
 - History colours map each chart's current visible value range across the full theme LUT, independently of chart height.
 - Choose observation-based Samples charts or elapsed-time bins with `Z`, and zoom the Time span with `{` / `}`. Time bins retain brief min/max spikes, leave missing intervals empty and mark explicit source interruptions with `!`.
-- Add Above or Below hysteresis watches with separate trigger and rearm values and an optional continuous duration. Edit or pause existing watches; fan watches default to Below. Pending durations restart after source interruptions or missed observations; active watches retain their state until a fresh reading reaches the rearm threshold. Unit or reading-kind changes require review before evaluation resumes. Watch state and a bounded event log persist locally.
+- Add Above or Below hysteresis watches with separate trigger and rearm values and an optional continuous duration. Edit or pause existing watches; fan watches default to Below. Pending durations restart after source interruptions or missed observations; active watches retain their state until a fresh reading reaches the rearm threshold. Evaluation is blocked while units or reading kind differ from the watch's expectations; review the changed metadata by editing the watch, or resume when the original metadata returns. Watch state and a bounded event log persist locally.
 - Reorder, hide, restore, focus, and maximize tiles. Drag the one-cell split dividers or adjust them from the keyboard. Small terminals switch to a focused-tile view.
 - A command palette exposes application actions to both keyboard and pointer users. Clickable tabs, tile controls, sensor rows, modal actions, SGR mouse support, and local wheel scrolling are available in Windows Terminal.
 - `F3` exposes polling, stale detection, history, colour, ASCII and mouse settings in a transactional panel; changes apply while monitoring. `Ctrl+R` requests an immediate live source retry.
 - Declarative semantic themes, including Cyberwave and Corrosion, deterministic colour-depth fallback, ASCII mode, monochrome mode, and a LUTEXskin-inspired 256-entry palette composer with anchor stops, sRGB/linear interpolation, cyclic palettes, exact hex editing, and seeded variation. The theme LUT colours metric bars and recent-history charts.
 - One-shot CLI reads, exact sensor selection and read-only startup diagnostics for scripts and troubleshooting. Synthetic sample data is available only with the explicit `--demo` option.
 - Bounded JSONL recordings retain observations and source outages. Replay them at adjustable speed, pause for inspection, restart while keeping the workspace, inspect per-reading extrema/means/coverage and final source state without the TUI, and export spreadsheet-safe CSV. Replay is always historical, uses a separate default settings directory and never evaluates live watches.
-- Deterministic portable application ZIPs include exact-source manifests and SHA-256 checksums. No pip installation is needed to run them with Python 3.11 or newer.
+- Deterministic portable application ZIPs include exact-source manifests and SHA-256 checksums. Choose the small Python-required package or a separately qualified Windows x64 package with its own official CPython runtime; neither needs pip installation to run.
 
 ## Commands
 
@@ -170,7 +177,7 @@ The [history retention note](docs/telemetry-retention.md) gives exact sample-spa
 
 The reader opens `Global\HWiNFO_SENS_SM2` with read permission and coordinates access with `Global\HWiNFO_SM2_MUTEX`. It validates the signature, version, section ranges, element sizes, counts, and mapping bounds before reading. It accepts SM2 version 2 and explicitly supported reading strides of 316, 320, 460, and 464 bytes, including the known extended UTF-8 labels. Numeric values never override the declared layout; nonfinite readings stay unavailable, and unknown strides or duplicate reading identities are rejected. The mutex protects the coherent memory copy and is released before Python parsing. Sensor and reading labels are rendered as plain text; terminal control characters are stripped in both the TUI and plain CLI output. JSON snapshots preserve Unicode labels using escaped JSON strings for reliable redirection on Windows.
 
-Unavailable and stale sources remain explicit until a successful fresh read. Cached values display as `OFFLINE` or `STALE` in current-value fields, including with the header hidden or monochrome rendering; retained charts remain historical data. A reading removed from a new provider snapshot becomes missing immediately.
+A successful read clears a source access error, including when the returned snapshot is unchanged. A latched stale state requires a genuinely changed snapshot before it clears. Cached values display as `OFFLINE` or `STALE` while those states apply, including with the header hidden or monochrome rendering; retained charts remain historical data. A reading removed from a new provider snapshot becomes missing immediately.
 
 HWiNFO may deactivate Shared Memory Support after a time limit depending on its license. HWiNFOterm reports the resulting stale or unavailable state and does not alter HWiNFO settings or try to bypass that limit. See [HWiNFO's license comparison](https://www.hwinfo.com/licenses/).
 

@@ -88,6 +88,13 @@ selections; wheel scrolling remains independent. Full cards return when the
 terminal has enough room. The [compact interaction witness](compact-views-qualification.md)
 includes actual terminal sessions for synthetic live styling, demo, and replay.
 
+![A 40-by-10 dedicated History screen showing the selected simulated reading, chart and time-axis controls](screenshots/history-compact.svg)
+
+The dedicated History page also fits the minimum supported terminal size. Its
+selected reading, quality state and visible time span remain available, with
+`Z` for the axis and `{` / `}` for the Time span. The full chart returns when the
+terminal grows.
+
 ![A 40-by-10 terminal editing palette stop 32 with Commit and Cancel visible](screenshots/theme-compact.svg)
 
 This is a real 40×10 layout with the last of 32 palette anchors selected.

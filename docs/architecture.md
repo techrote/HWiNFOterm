@@ -203,6 +203,15 @@ omitted fresh, missing or failed observation would invent held-value coverage.
 The v1 size extension writes `reason="complete", limit="size"`, retaining older
 readers' ability to recognize a completed file.
 
+Capture timestamps successful reads immediately after the provider returns,
+before copying the reading map; failed reads are stamped in the exception path.
+Ownership copying, state processing and serialization do not move that boundary.
+An observation's wall time, elapsed time and source state describe that same read;
+do not refresh its status later and accidentally write a fresh-but-stale record.
+Normal EOF retains actual elapsed time, so slow processing can make final values
+stale without moving the earlier observation or extending coverage through an
+already observed outage.
+
 `SessionReader` bounds line and catalogue sizes, rejects duplicate JSON fields,
 nonfinite numbers, invalid identities/timestamps and backwards elapsed time.
 An otherwise valid prefix without EOF is incomplete. Malformed JSON or content
@@ -212,6 +221,7 @@ this; replay exposes completion as unknown until validation finishes.
 
 Boundary regressions are in [recording limits](../tests/test_recording_limits.py),
 [exact-byte/serialization tests](../tests/test_recording_boundary_audit.py),
+[observation clock tests](../tests/test_capture_observation_clock.py),
 [interruptions](../tests/test_recording_interruptions.py) and
 [session validation](../tests/test_sessions.py).
 
@@ -260,6 +270,11 @@ when a dialog was opened before the replay header arrived. Live interval changes
 use the worker API. Restart creates fresh replay state. Watches do not evaluate
 historical replay observations; live pending durations depend on fresh,
 continuous observations and reset on missing, stale or unavailable input.
+Measure dwell between accepted observation timestamps, not UI processing times:
+a delayed frame cannot supply additional trigger evidence. Creating, editing or
+resuming a watch establishes its own source-sample boundary, excluding already
+accepted observations without hiding them from other watches. This boundary and
+pending duration are process-local; persisted active hysteresis state is separate.
 
 Palette drafts are independent of committed custom-theme data. Switching views
 or colour capability can reapply the draft without committing it. Explicit
@@ -270,8 +285,12 @@ before saving configuration.
 Configuration normalizes all persisted sensor references to the shared
 `MAX_READING_KEY_LENGTH` of 128 characters. Invalid overlong references are
 rejected, not truncated into a different sensor identity. Independent watch IDs
-and group names retain their own limits. Atomic configuration saves and backups
-must remain compatible with legacy files.
+and group names retain their own limits. Unit and kind metadata share the session
+reader's 128- and 64-character bounds, including watch guards and the catalogue
+kind filter. An explicitly invalid watch guard rejects the affected watch with a
+warning; silently dropping that guard would broaden threshold evaluation after
+restart. Legacy watches without optional metadata guards remain supported.
+Atomic configuration saves and backups must remain compatible with legacy files.
 
 A first save failure can occur after the final canvas has disappeared. An
 unresolved `save_error` therefore produces a sanitized, encoding-safe stderr
@@ -284,6 +303,8 @@ effective polling/stale intervals; explicit CLI timing still takes precedence.
 Focused tests include [replay settings](../tests/test_replay_settings.py),
 [theme transactions](../tests/test_theme_transactions.py),
 [watch controls](../tests/test_watch_controls.py),
+[watch timing and restart](../tests/test_watch_observation_timing.py),
+[watch metadata persistence](../tests/test_watch_metadata_persistence.py),
 [identity persistence](../tests/test_sensor_identity_persistence.py),
 [persistence diagnostics](../tests/test_persistence_diagnostics.py) and
 [terminal restoration](../tests/test_terminal.py). Use the

@@ -42,7 +42,9 @@ def compile_query(query: str) -> tuple[QueryTerm, ...]:
             terms.append(QueryTerm(text, prefix, excluded))
         else:
             terms.append(QueryTerm(word, None, excluded))
-    return tuple(terms)
+    # AND terms are idempotent. Preserve their first-occurrence order without
+    # rechecking repeated pasted words for every reading on every UI refresh.
+    return tuple(dict.fromkeys(terms))
 
 
 def matches_reading(reading: Reading, query: str | tuple[QueryTerm, ...]) -> bool:

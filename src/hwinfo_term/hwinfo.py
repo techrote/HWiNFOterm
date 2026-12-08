@@ -21,7 +21,11 @@ READING_ALIGNED = struct.Struct("<III128s128s16s4xdddd")
 MAX_MAPPING_BYTES = 64 * 1024 * 1024
 MAX_SENSOR_COUNT = 10_000
 MAX_READING_COUNT = 100_000
+# Logical limits shared by recordings and saved assignments. Native SM2 buffer
+# widths remain defined by the layouts above.
 MAX_READING_KEY_LENGTH = 128
+MAX_READING_UNIT_LENGTH = 128
+MAX_READING_KIND_LENGTH = 64
 SENSOR_MIN_SIZE = 264
 READING_MIN_SIZE = READING_PACKED.size
 

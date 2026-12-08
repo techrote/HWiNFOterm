@@ -85,7 +85,7 @@ class NumericEditorTests(unittest.TestCase):
         self.assertEqual(self.app.overlay, "watch_form")
         self.assertEqual(self.app.config["watches"], before)
 
-    def test_compact_watch_fields_show_every_accepted_numeric_character(self):
+    def test_compact_watch_fields_show_every_round_trip_numeric_character(self):
         self.app.config["watches"][0].update(above=sys.float_info.max, below=-sys.float_info.max)
         self.app._open_watch_form(edit=True)
         values = self.app.watch_form["fields"]

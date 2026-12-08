@@ -45,12 +45,14 @@ class WatchObservationTimingTests(unittest.TestCase):
                 patch("hwinfo_term.tui.time.monotonic", return_value=at):
             yield
 
-    def sample(self, app, value, observed, *, drawn=None, **metadata):
+    def sample(self, app, value, observed, *, drawn=None, check=True, **metadata):
         self.token += 1
         reading = replace(self.row, value=value, **metadata)
         with self.clock(observed):
             app.store.ingest(Snapshot(self.token, {reading.key: reading}),
                              observed_at=self.origin + observed, monotonic_at=observed)
+        if not check:
+            return None
         with self.clock(observed if drawn is None else drawn):
             rows, status = app.store.snapshot()
             app._check_watches(rows, status)
@@ -151,6 +153,70 @@ class WatchObservationTimingTests(unittest.TestCase):
         event = restored.config["events"][0]
         self.assertEqual((event["state"], event["direction"], event["trigger"], event["rearm"]),
                          ("triggered", "above", 800.0, 500.0))
+
+    def test_create_edit_or_resume_does_not_count_an_unprocessed_pre_action_sample(self):
+        for action in ("create", "edit", "resume"):
+            with self.subTest(action=action):
+                app = self.app(action, duration=2.0, enabled=action != "resume")
+                if action == "create":
+                    app.config["watches"] = []
+                    app.selected_sensor = "fan"
+                self.sample(app, 600.0, 9.0)
+                if action != "resume":
+                    with self.clock(9.0):
+                        app._open_watch_form(edit=action == "edit")
+                        app.watch_form["fields"] = ["500", "800", "2"]
+                # This source update happened before the user action, but the
+                # next UI frame has not evaluated its new sample count yet.
+                self.sample(app, 400.0, 10.0, check=False)
+                with self.clock(11.0):
+                    if action == "resume":
+                        app._toggle_watch_enabled()
+                    else:
+                        app._save_watch_form()
+                    app._check_watches(*app.store.snapshot())
+                watch = app.config["watches"][0]
+                self.assertIsNone(watch["since"], "waiting for fresh evidence must exclude pre-action observations")
+                self.sample(app, 400.0, 11.5)
+                self.sample(app, 400.0, 12.0)
+                self.assertFalse(watch["active"], "one enabled second cannot satisfy a two-second dwell")
+                self.sample(app, 400.0, 13.5)
+                self.assertTrue(watch["active"])
+                self.assertEqual(len(app.config["events"]), 1)
+
+    def test_resume_active_watch_does_not_clear_from_a_pre_resume_observation(self):
+        app = self.app("resume-active", active=True, enabled=False)
+        self.sample(app, 400.0, 9.0)
+        self.sample(app, 900.0, 10.0, check=False)
+        with self.clock(11.0):
+            app._toggle_watch_enabled()
+            app._check_watches(*app.store.snapshot())
+        watch = app.config["watches"][0]
+        self.assertTrue(watch["active"])
+        self.assertEqual(app.config["events"], [])
+        self.sample(app, 900.0, 11.5)
+        self.assertFalse(watch["active"])
+        self.assertEqual([event["state"] for event in app.config["events"]], ["cleared"])
+
+    def test_resume_boundary_does_not_hide_intervening_evidence_from_other_watches(self):
+        app = self.app("independent", duration=2.0, enabled=False)
+        other = self.watch(id="other", duration=5.0)
+        app.config["watches"].append(other)
+        self.sample(app, 400.0, 7.0)
+        self.sample(app, 400.0, 9.0)
+        # This interrupts the already enabled watch, even though the resumed
+        # watch must ignore it. A global sample-count reset would hide it.
+        self.sample(app, 600.0, 10.0, check=False)
+        with self.clock(11.0):
+            app._toggle_watch_enabled()
+            app._check_watches(*app.store.snapshot())
+        self.assertIsNone(other["since"])
+        self.sample(app, 400.0, 12.0)
+        self.assertFalse(other["active"])
+        self.assertEqual(other["since"], self.origin + 12.0)
+        self.sample(app, 400.0, 14.0)
+        self.assertTrue(app.config["watches"][0]["active"])
+        self.assertFalse(other["active"])
 
 
 if __name__ == "__main__":

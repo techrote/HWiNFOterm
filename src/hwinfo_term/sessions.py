@@ -21,7 +21,10 @@ from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterator, TextIO
 
 from . import __version__
-from .hwinfo import MAX_READING_COUNT, MAX_READING_KEY_LENGTH, ReadRecoveryGuard, Reading, SharedMemoryError, Snapshot
+from .hwinfo import (
+    MAX_READING_COUNT, MAX_READING_KEY_LENGTH, MAX_READING_KIND_LENGTH, MAX_READING_UNIT_LENGTH,
+    ReadRecoveryGuard, Reading, SharedMemoryError, Snapshot,
+)
 from .model import TelemetryStore
 from .queries import MAX_QUERY_LENGTH, QueryTerm, compile_query, matches_reading
 from .terminal import _safe_text
@@ -137,8 +140,8 @@ def _reading(raw: Any) -> Reading:
         reading_id=_integer(raw["reading_id"], "reading_id"),
         sensor=_string(raw["sensor"], "sensor"),
         label=_string(raw["label"], "label"),
-        unit=_string(raw["unit"], "unit", 128),
-        kind=_string(raw["kind"], "kind", 64),
+        unit=_string(raw["unit"], "unit", MAX_READING_UNIT_LENGTH),
+        kind=_string(raw["kind"], "kind", MAX_READING_KIND_LENGTH),
         value=_number(raw["value"], "value", nullable=True),
         minimum=_number(raw["minimum"], "minimum", nullable=True),
         maximum=_number(raw["maximum"], "maximum", nullable=True),
@@ -529,22 +532,31 @@ def capture_session(
                 result.attempts += 1
                 try:
                     snapshot = recovery.read(read)
+                    # Receipt time belongs to the provider outcome, before
+                    # taking ownership of a potentially large reading map.
+                    observed_clock, observed_at = time.monotonic(), time.time()
                     # A custom provider may reuse its mutable map after return.
                     # Persist the same captured frame that freshness accepted.
                     snapshot = Snapshot(snapshot.poll_time, dict(snapshot.readings))
                 except (SharedMemoryError, OSError, ValueError, OverflowError) as exc:
+                    observed_clock, observed_at = time.monotonic(), time.time()
+                    event_elapsed = observed_clock - started
                     message = str(exc) if isinstance(exc, SharedMemoryError) else f"Shared-memory read failed: {type(exc).__name__}: {exc}"
-                    store.source_error(message)
-                    event_elapsed = time.monotonic() - started
-                    writer.error(message, event_elapsed, time.time())
+                    store.source_error(message, now=observed_at)
+                    writer.error(message, event_elapsed, observed_at)
                     result.recorded_elapsed = event_elapsed
                     result.errors += 1
                 else:
-                    observed_at = time.time()
-                    fresh = store.ingest(snapshot, observed_at=observed_at)
-                    status = store.source_status()
-                    state = "demo" if provider == "simulated-demo" and status.state == "connected" else status.state
-                    event_elapsed = time.monotonic() - started
+                    event_elapsed = observed_clock - started
+                    with store.lock:
+                        fresh = store.ingest(snapshot, observed_at=observed_at, monotonic_at=observed_clock)
+                        # Record the state at this observation. Refreshing it
+                        # later can turn fresh=True into state='stale' after a
+                        # slow ingest or process suspension, producing a file
+                        # its own reader rejects and shifting source coverage.
+                        state = store.status.state
+                    if provider == "simulated-demo" and state == "connected":
+                        state = "demo"
                     writer.snapshot(_select_snapshot(snapshot, terms, selected), event_elapsed, observed_at, state, fresh)
                     result.recorded_elapsed = event_elapsed
                     result.snapshots += 1

@@ -1,0 +1,110 @@
+{
+  "application_archive_sha256": "637855a709aaa6d3dbdeb1a6ef911dd64a17f04dd19621e3f3f845907e0813f3",
+  "archive": "HWiNFOterm-0.2.0-8ab2d5e811ba-windows-x64.zip",
+  "archive_sha256": "cc9324f7da2b2c423db11b478be043aca59a20d32a7a541031c27c206c736408",
+  "incomplete_bundle_has_no_python_fallback": true,
+  "interpreter": {
+    "application_modules": [
+      "hwinfo_term",
+      "hwinfo_term.analytics",
+      "hwinfo_term.cli",
+      "hwinfo_term.config",
+      "hwinfo_term.diagnostics",
+      "hwinfo_term.history",
+      "hwinfo_term.hwinfo",
+      "hwinfo_term.model",
+      "hwinfo_term.queries",
+      "hwinfo_term.session_stats",
+      "hwinfo_term.sessions",
+      "hwinfo_term.terminal",
+      "hwinfo_term.theme",
+      "hwinfo_term.tui",
+      "hwinfo_term.windows_input"
+    ],
+    "bits": 64,
+    "executable": "runtime/python.exe",
+    "executable_sha256": "d718435b892db4ad5b547d12fec61be7baa7faf7a58d857ea58053be24c7a000",
+    "isolated": true,
+    "module_origins_within_bundle": true,
+    "python_environment_ignored": true,
+    "verified_imported_modules": 95,
+    "version": "3.14.10"
+  },
+  "live_hwinfo_qualified": false,
+  "manual_windows_terminal_qualified": false,
+  "native_console": {
+    "application_sha256": "35ebb07402a8f6edc6405943bae73f3d38b263c24df59795b72def2fc713fb8e",
+    "interpreter_sha256": "d718435b892db4ad5b547d12fec61be7baa7faf7a58d857ea58053be24c7a000",
+    "live_hwinfo_qualified": false,
+    "loaded_application_modules": [
+      "hwinfo_term",
+      "hwinfo_term.analytics",
+      "hwinfo_term.cli",
+      "hwinfo_term.config",
+      "hwinfo_term.diagnostics",
+      "hwinfo_term.history",
+      "hwinfo_term.hwinfo",
+      "hwinfo_term.model",
+      "hwinfo_term.queries",
+      "hwinfo_term.sessions",
+      "hwinfo_term.terminal",
+      "hwinfo_term.theme",
+      "hwinfo_term.tui",
+      "hwinfo_term.windows_input"
+    ],
+    "manual_windows_terminal_qualified": false,
+    "operations": [
+      "dashboard",
+      "cards",
+      "resize",
+      "command_palette",
+      "dialog_ctrl_c_exit"
+    ],
+    "python": "3.14.10",
+    "resized_to": [
+      68,
+      18
+    ],
+    "result": "pass",
+    "terminal_restored": true,
+    "version": "0.2.0"
+  },
+  "result": "pass",
+  "runtime": {
+    "architecture": "amd64",
+    "bytes": 12619664,
+    "filename": "python-3.14.10-embed-amd64.zip",
+    "implementation": "CPython",
+    "license": {
+      "bytes": 35407,
+      "path": "runtime/LICENSE.txt",
+      "sha256": "935cf13e19f8c31b497d20b05d73623431a226b230c3599bc30fa3348979bc68"
+    },
+    "platform": "win32",
+    "sha256": "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159",
+    "source_page": "https://www.python.org/downloads/release/python-31410/",
+    "url": "https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip",
+    "version": "3.14.10"
+  },
+  "runtime_executed": true,
+  "source": {
+    "commit": "8ab2d5e811bac914d930748e3836f10b45cedaef",
+    "dirty": false,
+    "tree": "27c5ac6456e59b146ce09d398f5ed3295e05a132"
+  },
+  "system_python_removed_from_path": true,
+  "verified_launchers": [
+    "runtime/python.exe",
+    "Start-HWiNFOterm.cmd"
+  ],
+  "verified_operations": [
+    "read_only_diagnostics",
+    "demo_capture",
+    "capture_selection_and_budget",
+    "session_summary",
+    "historical_snapshot",
+    "csv_export"
+  ],
+  "verified_runtime_files": 37,
+  "version": "0.2.0"
+}

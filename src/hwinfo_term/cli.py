@@ -70,10 +70,13 @@ def _snapshot(args: argparse.Namespace) -> int:
             _print("Recording has no end marker; showing its valid recorded prefix.")
     if args.scan:
         _print(f"HWiNFOterm sensor catalog · {len(readings)} readings · poll token {snap.poll_time}")
-        _print("KEY                                 SENSOR                         READING                         VALUE")
+        # Keys are action targets for --sensor. A shared prefix must never make
+        # distinct accepted identities look identical in the catalog.
+        key_width = max(35, max((len(_safe_text(item.key)) for item in readings), default=0))
+        _print(f"{'KEY':{key_width}} {'SENSOR':30} {'READING':31} VALUE")
         for item in readings:
             value = "—" if item.value is None else f"{item.value:g} {_safe_text(item.unit)}".rstrip()
-            _print(f"{_safe_text(item.key):35.35} {_safe_text(item.sensor):30.30} {_safe_text(item.label):31.31} {value}")
+            _print(f"{_safe_text(item.key):{key_width}} {_safe_text(item.sensor):30.30} {_safe_text(item.label):31.31} {value}")
         return 0
     for item in readings:
         value = "—" if item.value is None else f"{item.value:g} {_safe_text(item.unit)}".rstrip()

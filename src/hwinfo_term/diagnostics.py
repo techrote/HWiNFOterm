@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import stat
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -12,6 +13,29 @@ from . import __version__
 from .config import config_path, load_config, startup_config
 from .hwinfo import MAPPING_NAME, MUTEX_NAME, SharedMemoryError, Snapshot
 from .sessions import SessionError, inspect_session
+
+
+def _state_location(state_dir: Path) -> tuple[str, str]:
+    """Detect existing path blockers without creating a write-probe file."""
+    candidate = state_dir
+    while True:
+        try:
+            mode = candidate.stat().st_mode
+        except FileNotFoundError:
+            if candidate.is_symlink():
+                return "error", f"Settings path contains a broken symbolic link: {candidate}"
+            parent = candidate.parent
+            if parent == candidate:
+                return "error", f"Settings path has no accessible filesystem root: {state_dir}"
+            candidate = parent
+            continue
+        except (OSError, ValueError) as exc:
+            return "error", f"Settings directory cannot be inspected: {exc}"
+        if not stat.S_ISDIR(mode):
+            return "error", f"Settings path is blocked by a non-directory: {candidate}; choose a directory with --state-dir"
+        if candidate == state_dir:
+            return "ok", "Settings directory exists"
+        return "info", "Settings directory does not exist yet; it is created when settings are saved"
 
 
 def diagnostic_report(
@@ -39,6 +63,8 @@ def diagnostic_report(
     if os.name == "nt" and interactive:
         add("windows_terminal", "ok" if os.environ.get("WT_SESSION") else "info", "Windows Terminal detected" if os.environ.get("WT_SESSION") else "Use Windows Terminal for the dashboard's VT keyboard, mouse and colour support")
     cfg, warning = load_config(state_dir)
+    location_status, location_message = _state_location(state_dir)
+    add("settings_path", location_status, location_message)
     fields = ("poll_interval", "stale_after", "history_seconds", "colour_mode", "mouse", "ascii")
     saved_settings = {key: cfg[key] for key in fields}
     effective = startup_config(cfg, poll_interval=poll_interval, stale_after=stale_after,
