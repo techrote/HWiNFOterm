@@ -2373,6 +2373,16 @@ class TUIApp:
                 self._dispatch("theme.cancel")
             if not self.config_error:
                 self._save()
+        if self.save_error:
+            # A first failure can occur during the final save, after the last
+            # canvas has disappeared. Report it only after terminal restoration
+            # and worker cleanup, including under legacy Windows code pages.
+            message = f"HWiNFOterm: {_safe_text(self.save_error)}\n"
+            encoding = getattr(sys.stderr, "encoding", None)
+            if encoding:
+                message = message.encode(encoding, errors="backslashreplace").decode(encoding)
+            sys.stderr.write(message)
+            return 2
         return 0
 
     def _refresh_delay(self, status: SourceStatus) -> float:
@@ -3392,7 +3402,7 @@ class TUIApp:
                     self._draw_sparkline(canvas, plot_x, row_y + 1, plot_width, samples, background=background,
                                          style=self._history_chart_style(key), unit=record.reading.unit)
                 else:
-                    canvas.put(plot_x, row_y + 1, "No history", "text.disabled", background, max_width=plot_width)
+                    canvas.put(plot_x, row_y + 1, "Empty window" if samples else "No history", "text.disabled", background, max_width=plot_width)
         if height % item_height:
             canvas.put(x, y + height - 1, "↑↓ select · wheel scrolls", "text.disabled", "surface.base", max_width=width)
 
@@ -3470,7 +3480,9 @@ class TUIApp:
             return
         values = self._history_values(record.reading.key)
         nums = [value for _, value in values]
-        canvas.put(x, y, f"{record.reading.sensor}  /  {record.reading.label}", "accent.primary", "surface.base", True, max_width=width)
+        heading = (f"{record.reading.label} · {record.reading.sensor}" if width < 64
+                   else f"{record.reading.sensor}  /  {record.reading.label}")
+        canvas.put(x, y, heading, "accent.primary", "surface.base", True, max_width=width)
         canvas.put(x, y + 1, f"Current  {self._current_value(record)}   ·   State  {self.store.quality(record).upper()}", self._value_role(record), "surface.base", True, max_width=width)
         if not nums:
             canvas.put(x, y + 3, "Waiting for samples…", "text.secondary", "surface.base", max_width=width)
@@ -3662,7 +3674,43 @@ class TUIApp:
         average_state = "on" if self.config.get("history_show_averages") else "off"
         canvas.put(1, 3, f"HISTORY · {self._history_axis_label()} · Z axis · {{/}} zoom · A averages {average_state}", "accent.primary", "surface.base", True, max_width=width - 2)
         self._register(1, 3, width - 2, 1, "command", "sensor.filter")
+        if height - (4 if self.config.get("chrome_hidden") else 0) < 14:
+            self._draw_compact_history(canvas, 2, 4, width - 4, height - 6, records)
+            return
         self._draw_history_graph(canvas, 2, 5, width - 4, height - 8, records, mini=False)
+
+    def _draw_compact_history(self, canvas: Canvas, x: int, y: int, width: int, height: int,
+                              records: dict[str, SensorRecord]) -> None:
+        if not self.selected_sensor:
+            canvas.put(x, y, "History appears after a source update", "text.secondary", "surface.base", max_width=width)
+            return
+        record = self._card_record(records, self.selected_sensor)
+        label = f"{record.reading.label} · {record.reading.sensor}"
+        canvas.put(x, y, label, "accent.primary", "surface.base", True, max_width=width)
+        quality = self.store.quality(record)
+        current = self._current_value(record)
+        if self.store.source_mode == "replay":
+            current += " · REPLAY"
+        elif quality == "good":
+            current += " · DEMO" if self.demo else " · GOOD"
+        canvas.put(x, y + 1, current, self._value_role(record), "surface.base", True, max_width=width)
+        samples = self._history_values(record.reading.key)
+        columns = self._history_columns(samples, width)
+        chart_height = max(1, height - 3)
+        if columns:
+            self._draw_history_chart(canvas, x, y + 2, width, chart_height, samples, background="surface.base",
+                                     style=self._history_chart_style(record.reading.key), unit=record.reading.unit)
+            low, high = self._history_axis_range(columns, record.reading.unit)
+            dash = "-" if self.ascii_only else "–"
+            kind = "bins" if self.config.get("history_x_axis") == "time" else "samples"
+            summary = f"Y {self._format_value(low)}{dash}{self._format_value(high)} · {len(columns)} {kind}"
+            if columns.gaps:
+                summary = "! gap · " + summary
+        else:
+            message = "No observations in window" if samples else "No retained samples"
+            canvas.put(x, y + 2, message, "text.disabled", "surface.base", max_width=width)
+            summary = f"{self._history_axis_label()} · {len(samples)} retained samples"
+        canvas.put(x, y + height - 1, summary, "text.secondary", "surface.base", max_width=width)
 
     def _draw_recent_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord]) -> None:
         self._initialize_recent_history(records)

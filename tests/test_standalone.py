@@ -28,6 +28,29 @@ finally:
     sys.path.pop(0)
 
 
+class RuntimePathContainmentTests(unittest.TestCase):
+    def test_common_prefix_is_not_runtime_containment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "runtime"
+            root.mkdir()
+            self.assertTrue(verifier._inside(str(root / "python314.zip" / "json" / "__init__.pyc"), root))
+            self.assertFalse(verifier._inside(str(root.with_name("runtime-other") / "json.py"), root))
+            self.assertFalse(verifier._inside(str(root / ".." / "outside.py"), root))
+
+    @unittest.skipIf(os.name == "nt", "Windows short-name aliases are covered by native bundled-runtime qualification")
+    def test_real_directory_aliases_and_zip_module_suffixes_are_resolved_symmetrically(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            real = root / "real directory"
+            real.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(real, target_is_directory=True)
+            (real / "library.zip").write_bytes(b"archive identity fixture")
+            for source, expected in ((alias, real), (real, alias)):
+                self.assertTrue(verifier._inside(str(source / "library.zip" / "json" / "__init__.pyc"), expected))
+                self.assertEqual(verifier._canonical(source / "library.zip"), verifier._canonical(expected / "library.zip"))
+
+
 class StandaloneDistributionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

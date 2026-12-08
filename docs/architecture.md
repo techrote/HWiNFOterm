@@ -256,8 +256,9 @@ continuous observations and reset on missing, stale or unavailable input.
 
 Palette drafts are independent of committed custom-theme data. Switching views
 or colour capability can reapply the draft without committing it. Explicit
-Commit/Cancel controls the transaction; normal shutdown cancels an uncommitted
-draft, stops the worker, saves valid configuration and restores terminal modes.
+Commit/Cancel controls the transaction. On normal shutdown, the terminal context
+restores its modes before final worker cleanup; an uncommitted draft is cancelled
+before saving configuration.
 
 Configuration normalizes all persisted sensor references to the shared
 `MAX_READING_KEY_LENGTH` of 128 characters. Invalid overlong references are
@@ -265,10 +266,19 @@ rejected, not truncated into a different sensor identity. Independent watch IDs
 and group names retain their own limits. Atomic configuration saves and backups
 must remain compatible with legacy files.
 
+A first save failure can occur after the final canvas has disappeared. An
+unresolved `save_error` therefore produces a sanitized, encoding-safe stderr
+diagnostic after terminal restoration and worker cleanup, with exit status 2.
+A successful final retry clears that error. A load-time `config_error` protects
+the damaged primary from automatic replacement merely on quit. Headless capture
+loads settings read-only, reports recovery/default warnings and prints the
+effective polling/stale intervals; explicit CLI timing still takes precedence.
+
 Focused tests include [replay settings](../tests/test_replay_settings.py),
 [theme transactions](../tests/test_theme_transactions.py),
 [watch controls](../tests/test_watch_controls.py),
-[identity persistence](../tests/test_sensor_identity_persistence.py) and
+[identity persistence](../tests/test_sensor_identity_persistence.py),
+[persistence diagnostics](../tests/test_persistence_diagnostics.py) and
 [terminal restoration](../tests/test_terminal.py). Use the
 [qualification guide](qualification.md) for larger bounded campaigns and native
 Windows checks when a change crosses those boundaries.

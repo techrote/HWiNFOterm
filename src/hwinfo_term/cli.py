@@ -156,7 +156,7 @@ def _state_directory(args: argparse.Namespace) -> Path:
 
 
 def _record(args: argparse.Namespace) -> int:
-    config, _ = load_config(_state_directory(args))
+    config, config_warning = load_config(_state_directory(args))
     interval = min(5.0, max(0.25, args.poll_interval if args.poll_interval is not None else config["poll_interval"]))
     stale_after = min(120.0, max(1.0, args.stale_after if args.stale_after is not None else config["stale_after"]))
     sequence = 0
@@ -166,7 +166,10 @@ def _record(args: argparse.Namespace) -> int:
         sequence += 1
         return demo_snapshot(sequence) if args.demo else read_snapshot()
 
+    if config_warning:
+        _print(f"HWiNFOterm settings: {_safe_text(config_warning)}", file=sys.stderr)
     _print(f"Recording {'SIMULATED DEMO' if args.demo else 'HWiNFO'} to {_safe_text(str(args.record))}; Ctrl+C stops cleanly.", file=sys.stderr)
+    _print(f"Effective timing: poll interval {interval} s; stale timeout {stale_after} s.", file=sys.stderr)
     try:
         result = capture_session(args.record, read, provider="simulated-demo" if args.demo else "HWiNFO-SM2",
                                  interval=interval, stale_after=stale_after, duration=args.duration, samples=args.samples,

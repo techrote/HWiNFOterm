@@ -70,9 +70,16 @@ def _environment(directory: Path) -> dict[str, str]:
     return environment
 
 
+def _canonical(path: str | Path) -> str:
+    # Windows' temporary directory may use an 8.3 alias (RUNNER~1), while
+    # pathlib and the child interpreter can report its expanded long name.
+    # Resolve both sides, including virtual zip-module suffixes, consistently.
+    return os.path.normcase(os.path.realpath(path))
+
+
 def _inside(path: str, root: Path) -> bool:
-    normalized = os.path.normcase(os.path.abspath(path))
-    parent = os.path.normcase(str(root.resolve()))
+    normalized = _canonical(path)
+    parent = _canonical(root)
     return normalized == parent or normalized.startswith(parent + os.sep)
 
 
@@ -97,10 +104,14 @@ def _probe(executable: Path, application: Path, cwd: Path, environment: dict[str
             or not os.path.samefile(report["prefix"], executable.parent)
             or not os.path.samefile(report["base_prefix"], executable.parent)):
         raise ValueError("Standalone process did not use the exact isolated bundled interpreter")
-    if any(not (_inside(path, executable.parent) or os.path.normcase(path) == os.path.normcase(str(application))) for path in report["paths"]):
-        raise ValueError("Bundled Python searched outside its runtime and application")
-    if not report["origins"] or any(not (_inside(path, executable.parent) or _inside(path, application)) for path in report["origins"].values()):
-        raise ValueError("Bundled Python loaded a module outside the qualified runtime/application")
+    unexpected_paths = [path for path in report["paths"]
+                        if not (_inside(path, executable.parent) or _canonical(path) == _canonical(application))]
+    if unexpected_paths:
+        raise ValueError("Bundled Python searched outside its runtime and application: " + json.dumps(unexpected_paths))
+    unexpected_origins = {name: path for name, path in report["origins"].items()
+                          if not (_inside(path, executable.parent) or _inside(path, application))}
+    if not report["origins"] or unexpected_origins:
+        raise ValueError("Bundled Python loaded a module outside the qualified runtime/application: " + json.dumps(unexpected_origins))
     application_modules = sorted(name for name in report["origins"] if name == "hwinfo_term" or name.startswith("hwinfo_term."))
     if "hwinfo_term.windows_input" not in application_modules:
         raise ValueError("Bundled interpreter did not load the Windows input backend")
