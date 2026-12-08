@@ -237,6 +237,7 @@ class TUIApp:
         self.tile_scroll = {tile: 0 for tile in TILES}
         self.tile_scroll["cards"] = 0
         self._selection_scroll_pending: set[str] = set()
+        self._collection_layouts: dict[str, tuple[int, tuple[int, ...], int]] = {}
         self.tile_order = [tile for tile in config.get("tile_order", TILES) if tile in TILES]
         for tile in TILES:
             if tile not in self.tile_order:
@@ -327,12 +328,15 @@ class TUIApp:
         self.theme = make_theme(self.theme_name, document, self.colour_mode)
         self.previous_frame = None
 
+    def _recorded_setting(self, key: str) -> bool:
+        return self.store.source_mode == "replay" and key in {"poll_interval", "stale_after"}
+
     def _open_settings(self) -> None:
         if self.overlay == "settings":
             return
         self.settings_draft = {
             "poll_interval": f"{self.config.get('poll_interval', 0.75):g}",
-            "stale_after": f"{self.config.get('stale_after', 5.0):g}",
+            "stale_after": f"{self.store.stale_after if self.store.source_mode == 'replay' else self.config.get('stale_after', 5.0):g}",
             "history_seconds": str(self.config.get("history_seconds", 900)),
             "colour_mode": self.colour_preference,
             "ascii": self.ascii_only,
@@ -348,6 +352,8 @@ class TUIApp:
         if self.settings_draft is None:
             return
         key = SETTINGS_FIELDS[self.settings_index][0]
+        if self._recorded_setting(key):
+            return
         value = self.settings_draft[key]
         if key in NUMERIC_SETTINGS:
             low, high, step = NUMERIC_SETTINGS[key]
@@ -372,6 +378,9 @@ class TUIApp:
             return
         values: dict[str, Any] = dict(self.settings_draft)
         for index, (key, label, _) in enumerate(SETTINGS_FIELDS):
+            if self._recorded_setting(key):
+                values.pop(key, None)
+                continue
             if key not in NUMERIC_SETTINGS:
                 continue
             low, high, _ = NUMERIC_SETTINGS[key]
@@ -395,10 +404,16 @@ class TUIApp:
             self._message(f"Could not update terminal mouse input: {exc}", 6)
             return
         self.config.update(values)
-        self.store.set_limits(values["history_seconds"], values["stale_after"])
-        set_interval = getattr(self.reader, "set_interval", None)
-        if set_interval is not None:
-            set_interval(values["poll_interval"])
+        if self.store.source_mode == "replay":
+            # The header may arrive while this dialog is open. Read and retain
+            # the active timeout under the same lock as the limits update.
+            with self.store.lock:
+                self.store.set_limits(values["history_seconds"], self.store.stale_after)
+        else:
+            self.store.set_limits(values["history_seconds"], values["stale_after"])
+            set_interval = getattr(self.reader, "set_interval", None)
+            if set_interval is not None:
+                set_interval(values["poll_interval"])
         self.colour_preference = values["colour_mode"]
         self.colour_mode = detect_colour_mode(self.colour_preference)
         self.ascii_only = values["ascii"]
@@ -1406,6 +1421,8 @@ class TUIApp:
             if self.settings_draft is None:
                 return
             key = SETTINGS_FIELDS[self.settings_index][0]
+            if self._recorded_setting(key):
+                return
             if key in NUMERIC_SETTINGS and all(char in "0123456789.+-eE" for char in value):
                 current = str(self.settings_draft[key]) if self.settings_editing else ""
                 self.settings_draft[key] = (current + value)[:24]
@@ -1499,6 +1516,9 @@ class TUIApp:
         if truncated:
             self._message("Paste exceeds 16,384 characters; no text was inserted", 5)
             return
+        if self.overlay == "settings" and self._recorded_setting(SETTINGS_FIELDS[self.settings_index][0]):
+            self._message("Replay source timing comes from the recording")
+            return
         value = _safe_text(text)
         if self.overlay in {"palette", "filter", "cards_edit"}:
             self.overlay_query = (self.overlay_query + value)[:128]
@@ -1555,7 +1575,7 @@ class TUIApp:
                 self._adjust_setting(-1 if key == "left" else 1)
             elif key in {"backspace", "ctrl+a"} and self.settings_draft is not None:
                 field = SETTINGS_FIELDS[self.settings_index][0]
-                if field in NUMERIC_SETTINGS:
+                if field in NUMERIC_SETTINGS and not self._recorded_setting(field):
                     self.settings_draft[field] = "" if key == "ctrl+a" else str(self.settings_draft[field])[:-1]
                     self.settings_editing = True
             return
@@ -2756,7 +2776,7 @@ class TUIApp:
             return self._format_value(record.value, record.reading.unit)
         # This remains visible when the source/status header is hidden or when
         # monochrome rendering cannot distinguish a warning colour.
-        return {"stale": "STALE", "unavailable": "OFFLINE"}.get(quality, "—")
+        return {"stale": "STALE", "unavailable": "OFFLINE", "missing": "MISSING"}.get(quality, "—")
 
     def _value_role(self, record: SensorRecord, now: float | None = None) -> str:
         quality = self.store.quality(record, now)
@@ -3289,8 +3309,16 @@ class TUIApp:
         stats_rows = (4 if self.config.get("history_show_averages") else 2) if self._metric_history_stats_width(key, width) else 0
         return max(6, max(self._history_chart_rows(key), stats_rows) + 4)
 
+    def _collection_viewport(self, target: str, columns: int, widths: list[int], height: int) -> None:
+        layout = (columns, tuple(widths), height)
+        previous = self._collection_layouts.get(target)
+        if previous is not None and previous != layout:
+            self._selection_scroll_pending.add(target)
+        self._collection_layouts[target] = layout
+
     def _grid_offset(self, target: str, keys: list[str], columns: int, widths: list[int], height: int, selected: int | None) -> int:
         """Reveal keyboard selections in variable-height column stacks."""
+        self._collection_viewport(target, columns, widths, height)
         rows = math.ceil(len(keys) / columns)
         offset = min(max(0, rows - 1), max(0, self.tile_scroll.get(target, 0)))
         if target in self._selection_scroll_pending:
@@ -3308,6 +3336,44 @@ class TUIApp:
                     offset += 1
         self.tile_scroll[target] = offset
         return offset
+
+    def _draw_compact_collection(self, canvas: Canvas, x: int, y: int, width: int, height: int,
+                                 records: dict[str, SensorRecord], keys: list[str], selected: int | None,
+                                 target: str) -> None:
+        """Keep assigned readings usable when full chart cards cannot fit."""
+        self._collection_viewport(target, 0, [width], height)
+        item_height = min(2, max(1, height))
+        capacity = max(1, height // item_height)
+        offset = self._list_offset(target, len(keys), capacity, selected)
+        for row, key in enumerate(keys[offset:offset + capacity]):
+            index, row_y = offset + row, y + row * item_height
+            record = self._card_record(records, key)
+            active = index == selected
+            background = "state.selected" if active else "surface.tile"
+            canvas.fill(x, row_y, width, " ", "text.primary", background)
+            value = self._current_value(record)
+            value_width = min(max(8, width // 2), sum(cell_width(char) for char in value))
+            canvas.put(x, row_y, (">" if self.ascii_only else "›") if active else " ", "accent.primary", background, active)
+            canvas.put(x + 2, row_y, record.reading.label, "text.primary", background, active, max_width=max(1, width - value_width - 3))
+            canvas.put(x + width - value_width, row_y, value, self._value_role(record), background, True, max_width=value_width)
+            action = "cards_card" if target == "cards" else "recent_metric_select"
+            self._register(x, row_y, width, item_height, action, index if target == "cards" else key)
+            if item_height > 1:
+                canvas.fill(x, row_y + 1, width, " ", "text.secondary", background)
+                prefix = f"{index + 1}/{len(keys)} {self._history_axis_label()}"
+                if self.store.source_mode == "replay":
+                    prefix = "REPLAY " + prefix
+                prefix_width = min(len(prefix), max(1, width - 9))
+                canvas.put(x, row_y + 1, prefix, "text.disabled", background, max_width=prefix_width)
+                plot_x, plot_width = x + prefix_width + 1, width - prefix_width - 1
+                samples = self._history_values(key)
+                if self._history_columns(samples, plot_width):
+                    self._draw_sparkline(canvas, plot_x, row_y + 1, plot_width, samples, background=background,
+                                         style=self._history_chart_style(key), unit=record.reading.unit)
+                else:
+                    canvas.put(plot_x, row_y + 1, "No history", "text.disabled", background, max_width=plot_width)
+        if height % item_height:
+            canvas.put(x, y + height - 1, "↑↓ select · wheel scrolls", "text.disabled", "surface.base", max_width=width)
 
     def _draw_history_graph(self, canvas: Canvas, x: int, y: int, width: int, height: int, records: dict[str, SensorRecord], mini: bool = False) -> None:
         if mini:
@@ -3606,14 +3672,17 @@ class TUIApp:
         split_hint = "| divider" if self.ascii_only else "↔ divider"
         averages_status = f"Avg {'on' if self.config.get('history_show_averages') else 'off'} [A] · drag {split_hint}"
         averages_x = max(2, width - len(averages_status) - 2)
-        canvas.put(2, 5, chart_controls, "text.secondary", "surface.base", max_width=max(1, averages_x - 3))
-        canvas.put(averages_x, 5, averages_status, "accent.secondary", "surface.base", max_width=width - averages_x - 2)
+        if height < 14:
+            canvas.put(2, 5, "↑↓ select · Enter history · Z axis", "text.secondary", "surface.base", max_width=width - 4)
+        else:
+            canvas.put(2, 5, chart_controls, "text.secondary", "surface.base", max_width=max(1, averages_x - 3))
+            canvas.put(averages_x, 5, averages_status, "accent.secondary", "surface.base", max_width=width - averages_x - 2)
         previous_x = 2
         previous, following = "[<]", "[>]"
         canvas.put(previous_x, 4, previous, "accent.secondary", "surface.raised", True)
         self._register(previous_x, 4, len(previous), 1, "history_group_cycle", -1)
         name_x = previous_x + len(previous) + 1
-        manage = "[ Manage groups · G ]"
+        manage = "[G groups]" if width < 70 else "[ Manage groups · G ]"
         manage_x = max(name_x + 12, width - len(manage) - 2)
         name_text = f"Group: {group_name}  ·  {len(group_keys)} metric(s)"
         canvas.put(name_x, 4, name_text, "text.primary", "surface.raised", True, max_width=max(1, manage_x - name_x - len(following) - 2))
@@ -3638,7 +3707,8 @@ class TUIApp:
         grid_bottom = height - 2
         grid_height = max(1, grid_bottom - grid_top)
         if grid_height < 6:
-            canvas.put(2, grid_top, "Resize the terminal to show Recent History cards.", "status.warning", "surface.base", max_width=width - 4)
+            selected_index = group_keys.index(self.selected_sensor) if self.selected_sensor in group_keys else None
+            self._draw_compact_collection(canvas, 2, grid_top, width - 4, grid_height, records, group_keys, selected_index, "recent")
             return
         total_rows = math.ceil(len(item_records) / columns)
         column_widths = self._recent_column_widths(width, columns)
@@ -3738,7 +3808,7 @@ class TUIApp:
         grid_bottom = height - 2
         grid_height = max(1, grid_bottom - grid_top)
         if grid_height < 6:
-            canvas.put(2, grid_top, "Resize the terminal to show Cards.", "status.warning", "surface.base", max_width=width - 4)
+            self._draw_compact_collection(canvas, 2, grid_top, width - 4, grid_height, records, keys, self.cards_selected_index, "cards")
             return
         total_rows = math.ceil(len(item_cards) / columns)
         column_widths = self._cards_column_widths(width, columns)
@@ -3988,6 +4058,53 @@ class TUIApp:
             canvas.put(2, buttons_y, edit, "accent.secondary", "surface.base", True)
             self._register(2, buttons_y, len(edit), 1, "command", "theme.editor")
 
+    def _replay_provenance_details(self) -> list[tuple[str, str]]:
+        info = self.reader.info
+        header = info.header
+        details: list[tuple[str, str]] = []
+        if header is not None:
+            provider = "Synthetic demo (simulated-demo)" if header.provider == "simulated-demo" else "HWiNFO shared memory (HWiNFO-SM2)"
+            details.extend([
+                ("Original provider", provider),
+                ("Captured at (UTC)", dt.datetime.fromtimestamp(header.created_at, dt.timezone.utc).isoformat(timespec="seconds")),
+                ("Recorder version", header.application_version or "not recorded"),
+                ("Recorded poll interval", f"{header.poll_interval:g} s"),
+                ("Recorded stale timeout", f"{header.stale_after:g} s"),
+            ])
+            if not header.selection_known:
+                details.append(("Capture selection", "Unknown (older recording)"))
+            elif not header.selection_query and not header.selection_keys:
+                details.append(("Capture selection", "All readings requested"))
+            else:
+                details.append(("Capture filter", header.selection_query or "None"))
+                if header.selection_keys:
+                    # Metadata can contain 10,000 explicit keys. Keep this
+                    # diagnostic preview bounded while reporting the full count.
+                    shown = header.selection_keys[:8]
+                    keys = ", ".join(shown)
+                    if len(shown) < len(header.selection_keys):
+                        keys += f" · {len(header.selection_keys) - len(shown):,} more in recording"
+                    details.append((f"Requested keys ({len(header.selection_keys):,})", keys))
+                    if header.selection_query:
+                        details.append(("Selection rule", "Filter and explicit keys both apply"))
+                else:
+                    details.append(("Requested keys", "No key restriction"))
+            details.append(("Requested byte budget", f"{header.max_bytes:,} bytes" if header.max_bytes is not None else "Not recorded"))
+        else:
+            details.append(("Recording header", "Unavailable" if info.complete is False else "Loading"))
+        if info.complete is None:
+            details.append(("File validation", "Pending until the full recording is read"))
+        else:
+            validation = "Complete recording" if info.complete else "Invalid recording" if info.end_reason == "invalid" else "Incomplete recording"
+            details.append(("File validation", validation))
+            reasons = {
+                "samples": "Requested sample count reached", "duration": "Requested duration reached",
+                "size": "Requested byte budget reached", "interrupted": "Capture interrupted",
+                "complete": "Capture completed", "incomplete": "End marker missing", "invalid": "File validation failed",
+            }
+            details.append(("Recording ended", reasons.get(info.end_reason, info.end_reason or "Not recorded")))
+        return details
+
     def _draw_source_page(self, canvas: Canvas, width: int, height: int, records: dict[str, SensorRecord], status: SourceStatus) -> None:
         replay = self.store.source_mode == "replay"
         title = "REPLAY · RECORDED SESSION" if replay else "SIMULATED DEMO SOURCE" if self.demo else "HWiNFO SHARED MEMORY SOURCE"
@@ -4029,6 +4146,7 @@ class TUIApp:
                 ("Samples", str(status.sample_count)),
                 ("Threshold watches", "Disabled during replay"),
             ]
+            details.extend(self._replay_provenance_details())
         elif self.demo:
             details[0] = ("Provider", "Explicit synthetic demo · no hardware reads")
             details = [item for item in details if item[0] not in {"Mapping", "Mutex"}]
@@ -4063,7 +4181,7 @@ class TUIApp:
             "Cards: N add; Enter assign; Delete remove; Ctrl+Up/Down move; Home/End first/last. Mouse: click assign, drag reorder, double-right-click remove.",
             "F2 or the fixed HIDE/SHOW button hides/restores the title, tabs, source status, and footer.",
             "F3 settings: adjust polling, stale timeout, history window, colours, ASCII, and mouse input. Ctrl+R retries the source immediately.",
-            "Replay: F4 pauses/resumes recorded time; Source has slower/faster and Restart controls. Pausing freezes chart time and source ages. Watches stay disabled.",
+            "Replay: F4 pauses/resumes recorded time; Source has slower/faster, Restart, and original recording details. F3 keeps recorded polling and freshness fixed. Watches stay disabled.",
             "Recent chart: ,/. set 1–8 rows; ; cycles Block/Stem/Point; A toggles 1m/5m averages.",
             "History charts: Z toggles sample columns and elapsed-time bins; { / } zooms the time window. ! marks a source gap. Time bins retain min/max spikes without interpolating missing observations.",
             "Recent cards: drag the chart/readout divider to resize plot width; the bottom-right corner changes chart height. Column gutters resize all cards in that column.",
@@ -4215,18 +4333,30 @@ class TUIApp:
             row_y = y + 2 + offset
             selected = index == self.settings_index
             background = "state.selected" if selected else "surface.raised"
+            recorded = self._recorded_setting(key)
             value = self.settings_draft[key]
             value_text = ("On" if value else "Off") if isinstance(value, bool) else str(value)
+            if recorded:
+                info = self.reader.info
+                if info.header is None:
+                    value_text = "Unknown" if info.complete is False else "Loading"
+                else:
+                    value_text = f"{getattr(info.header, key):g} s"
             value_width = min(14, max(7, box_width // 3))
             value_x = x + box_width - value_width - 10
             canvas.fill(x + 1, row_y, box_width - 2, " ", "text.primary", background)
             canvas.put(x + 2, row_y, label, "text.primary" if selected else "text.secondary", background, selected, max_width=max(1, value_x - x - 3))
-            canvas.put(value_x, row_y, value_text, "accent.primary", background, selected, max_width=value_width)
+            canvas.put(value_x, row_y, value_text, "text.disabled" if recorded else "accent.primary", background, selected, max_width=value_width)
             self._register(x + 1, row_y, box_width - 2, 1, "settings_field", index)
-            for delta, button_x, symbol in ((-1, x + box_width - 8, "[-]"), (1, x + box_width - 4, "[+]")):
-                canvas.put(button_x, row_y, symbol, "accent.secondary", background, True)
-                self._register(button_x, row_y, 3, 1, "settings_adjust", (index, delta))
+            if recorded:
+                canvas.put(x + box_width - 8, row_y, "fixed", "text.disabled", background)
+            else:
+                for delta, button_x, symbol in ((-1, x + box_width - 8, "[-]"), (1, x + box_width - 4, "[+]")):
+                    canvas.put(button_x, row_y, symbol, "accent.secondary", background, True)
+                    self._register(button_x, row_y, 3, 1, "settings_adjust", (index, delta))
         help_text = SETTINGS_FIELDS[self.settings_index][2]
+        if self._recorded_setting(SETTINGS_FIELDS[self.settings_index][0]):
+            help_text = "Replay keeps recorded timing"
         canvas.put(x + 2, y + box_height - 3, help_text, "text.disabled", "surface.raised", max_width=box_width - 4)
         for button_x, label, action in ((x + 2, "[Apply Enter]", "settings_save"), (x + box_width - 14, "[Cancel Esc]", "settings_cancel")):
             canvas.put(button_x, y + box_height - 2, label, "status.success" if action == "settings_save" else "status.warning", "surface.raised", True)
