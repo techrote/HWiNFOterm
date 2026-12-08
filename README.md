@@ -4,16 +4,25 @@ A Windows Terminal-first live hardware dashboard for HWiNFO Shared Memory Suppor
 
 ## Start
 
-Open PowerShell in this folder and install the local package:
+Install Python 3.11 or newer, extract or clone this project, and open PowerShell in its folder:
 
 ```powershell
-.\setup.ps1
 .\Start-HWiNFOterm.cmd
 ```
 
+The launcher runs directly from this checkout with no pip installation, internet access or administrator rights. It prefers a usable local `.venv`, then tries the Windows Python launcher and `python`. To preview without HWiNFO, append `--demo`. On any supported platform, `python hwinfo-term.py --demo` starts the same application.
+
+If you prefer an installed `hwinfo-term` command, the optional `.\setup.ps1` creates a virtual environment and installs the package. That installation may need internet access for Python build tools; direct launch and the portable package do not.
+
 Before starting HWiNFOterm, open HWiNFO's Sensors window and enable **Shared Memory Support**. The TUI starts in live HWiNFO mode. If the mapping is absent, inactive, or stops updating, it reports that state; it never fills the dashboard with synthetic readings unless `--demo` was explicitly requested.
 
-HWiNFOterm needs Python 3.11 or newer and a Windows Terminal session. It uses the Python standard library and Windows shared-memory APIs; HWiNFO is not bundled.
+HWiNFOterm needs Python 3.11 or newer and a Windows Terminal session for live interactive monitoring. It uses the Python standard library and Windows shared-memory APIs; HWiNFO is not bundled. Demo mode and offline operations also run on Linux.
+
+### Portable evaluator
+
+A successful [Quality workflow](https://github.com/techrote/HWiNFOterm/actions/workflows/quality.yml) publishes a `HWiNFOterm-portable-<commit>` artifact. Download it, extract the contained `HWiNFOterm-…-portable.zip`, and run `Start-HWiNFOterm.cmd` from the fully extracted folder. **Python 3.11 or newer is still required**; this package includes the application, not an interpreter or HWiNFO. Its `hwinfo-term.pyz` is also directly runnable with Python.
+
+The archive includes a SHA-256 manifest of every application module and payload file. The accompanying checksum file identifies the outer ZIP, and `portable-qualification.json` reports execution against that exact artifact. The source commit, tree and modified-checkout status are explicit; CI builds require a clean checkout. Package checks exercise demo and launcher paths and do not imply acceptance against a live HWiNFO installation.
 
 ## Features
 
@@ -34,6 +43,8 @@ HWiNFOterm needs Python 3.11 or newer and a Windows Terminal session. It uses th
 - One-shot CLI reads for scripts and troubleshooting. Synthetic sample data is available only with the explicit `--demo` option.
 
 ## Commands
+
+These examples use the installed `hwinfo-term` command. From a source checkout or portable folder, replace `hwinfo-term` with `.\Start-HWiNFOterm.cmd`; after optional setup, `.\.venv\Scripts\hwinfo-term.exe` also works without activating the virtual environment.
 
 ```powershell
 # Run the interactive dashboard
@@ -66,7 +77,17 @@ py -3 -m compileall -q src tests
 
 To smoke-check the interactive screen without HWiNFO, run `py -3 -m hwinfo_term --demo` and press `Q` to quit.
 
-The [Quality workflow](.github/workflows/quality.yml) installs the package and runs the suite on Windows and Linux with Python 3.11 and 3.14. Five Windows-only integration tests use isolated, real named mappings and mutexes to exercise the reader's Win32 API path. They do not require HWiNFO and do not establish live-provider compatibility. See the [quality audit and acceptance notes](docs/quality-audit-2026-11-04.md) for the repaired defects and remaining native acceptance checks.
+The [Quality workflow](.github/workflows/quality.yml) installs the package and runs the suite on Windows and Linux with Python 3.11 and 3.14. Windows integration tests use isolated, real named mappings and mutexes to exercise the reader's Win32 API path; launcher qualification includes paths containing spaces and shell punctuation. They do not require HWiNFO and do not establish live-provider compatibility. Installed-package checks run outside the checkout with isolated Python so local source cannot mask a packaging error. See the [quality audit and acceptance notes](docs/quality-audit-2026-11-04.md) for the repaired defects and remaining native acceptance checks.
+
+Build the portable evaluator with the standard library alone:
+
+```powershell
+py -3 scripts/build_portable.py --require-clean
+$archive = (Get-ChildItem dist/*-portable.zip).FullName
+py -3 scripts/verify_portable.py $archive --report dist/portable-qualification.json
+```
+
+Omit `--require-clean` for a local development build; its manifest and filename mark uncommitted source explicitly. Build outputs go to `dist/`. Repeated builds of identical source and Git identity produce byte-identical ZIPs, with fixed timestamps, deterministic member order and no compression-library dependency. Local settings, recordings, tests and bytecode are excluded from the application bundle.
 
 ## Controls
 

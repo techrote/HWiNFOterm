@@ -1,0 +1,580 @@
+"""Streaming, versioned recordings of HWiNFO observations.
+
+Recordings contain observations and source failures, not executable settings.
+They can be inspected and exported on any supported Python platform.  Playback
+is explicitly historical and never opens HWiNFO or uses the live state folder.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import json
+import math
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Iterator, TextIO
+
+from . import __version__
+from .hwinfo import MAX_READING_COUNT, Reading, SharedMemoryError, Snapshot
+from .model import TelemetryStore
+from .terminal import _safe_text
+
+
+SESSION_FORMAT = "hwinfo-term-session"
+SESSION_VERSION = 1
+MAX_LINE_BYTES = 64 * 1024 * 1024
+PROVIDERS = ("HWiNFO-SM2", "simulated-demo")
+
+
+class SessionError(ValueError):
+    """A recording is malformed, unsupported, or cannot be used as requested."""
+
+
+def reading_document(reading: Reading) -> dict[str, Any]:
+    return {
+        "key": reading.key,
+        "sensor_id": reading.sensor_id,
+        "sensor_instance": reading.sensor_instance,
+        "reading_id": reading.reading_id,
+        "sensor": reading.sensor,
+        "label": reading.label,
+        "unit": reading.unit,
+        "kind": reading.kind,
+        "value": reading.value,
+        "minimum": reading.minimum,
+        "maximum": reading.maximum,
+        "average": reading.average,
+    }
+
+
+def snapshot_document(snapshot: Snapshot, provider: str, observed_at: float) -> dict[str, Any]:
+    readings = sorted(snapshot.readings.values(), key=lambda item: (item.sensor.casefold(), item.label.casefold(), item.key))
+    return {
+        "provider": provider,
+        "poll_time": snapshot.poll_time,
+        "observed_at": observed_at,
+        "readings": [reading_document(reading) for reading in readings],
+    }
+
+
+def select_snapshot(snapshot: Snapshot, query: str = "", keys: tuple[str, ...] = ()) -> Snapshot:
+    """Return the intersection of exact stable keys and all plain-text terms."""
+    selected = set(keys)
+    terms = query.casefold().split()
+    readings = {}
+    for key, reading in snapshot.readings.items():
+        if selected and key not in selected:
+            continue
+        haystack = " ".join((key, reading.sensor, reading.label, reading.kind, reading.unit)).casefold()
+        if all(term in haystack for term in terms):
+            readings[key] = reading
+    return Snapshot(snapshot.poll_time, readings)
+
+
+def _number(value: Any, name: str, *, nullable: bool = False, minimum: float | None = None) -> float | None:
+    if nullable and value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise SessionError(f"{name} must be a finite number" + (" or null" if nullable else ""))
+    try:
+        number = float(value)
+    except (ValueError, OverflowError) as exc:
+        raise SessionError(f"{name} must be a finite number") from exc
+    if not math.isfinite(number) or (minimum is not None and number < minimum):
+        raise SessionError(f"{name} must be finite" + (f" and at least {minimum:g}" if minimum is not None else ""))
+    return number
+
+
+def _timestamp(value: Any, name: str) -> float:
+    number = _number(value, name)
+    try:
+        dt.datetime.fromtimestamp(number, dt.timezone.utc)
+    except (ValueError, OverflowError, OSError) as exc:
+        raise SessionError(f"{name} is outside the supported UTC date range") from exc
+    return number
+
+
+def _integer(value: Any, name: str, minimum: int = 0, maximum: int = 0xFFFFFFFF) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise SessionError(f"{name} is outside the supported integer range")
+    return value
+
+
+def _string(value: Any, name: str, maximum: int = 4096, *, empty: bool = True) -> str:
+    if not isinstance(value, str) or len(value) > maximum or (not empty and not value):
+        raise SessionError(f"{name} must be {'a nonempty' if not empty else 'a'} string of at most {maximum} characters")
+    # Lone surrogates are legal JSON escapes, but cannot be exported as UTF-8.
+    if any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+        raise SessionError(f"{name} contains an invalid Unicode surrogate")
+    return value
+
+
+def _reading(raw: Any) -> Reading:
+    if not isinstance(raw, dict):
+        raise SessionError("each reading must be an object")
+    required = ("key", "sensor_id", "sensor_instance", "reading_id", "sensor", "label", "unit", "kind", "value", "minimum", "maximum", "average")
+    if any(key not in raw for key in required):
+        raise SessionError("reading is missing a required field")
+    return Reading(
+        key=_string(raw["key"], "reading key", 128, empty=False),
+        sensor_id=_integer(raw["sensor_id"], "sensor_id"),
+        sensor_instance=_integer(raw["sensor_instance"], "sensor_instance"),
+        reading_id=_integer(raw["reading_id"], "reading_id"),
+        sensor=_string(raw["sensor"], "sensor"),
+        label=_string(raw["label"], "label"),
+        unit=_string(raw["unit"], "unit", 128),
+        kind=_string(raw["kind"], "kind", 64),
+        value=_number(raw["value"], "value", nullable=True),
+        minimum=_number(raw["minimum"], "minimum", nullable=True),
+        maximum=_number(raw["maximum"], "maximum", nullable=True),
+        average=_number(raw["average"], "average", nullable=True),
+    )
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise SessionError(f"duplicate JSON member: {key[:80]}")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value: str) -> Any:
+    raise SessionError(f"non-finite JSON number: {value}")
+
+
+@dataclass(frozen=True, slots=True)
+class SessionHeader:
+    provider: str
+    created_at: float
+    poll_interval: float
+    stale_after: float
+    application_version: str
+
+
+@dataclass(frozen=True, slots=True)
+class SessionEvent:
+    kind: str
+    elapsed: float
+    observed_at: float
+    snapshot: Snapshot | None = None
+    state: str = "connected"
+    fresh: bool = False
+    message: str = ""
+    reason: str = ""
+
+
+class SessionReader:
+    """Read one event at a time with bounded lines and strict field validation.
+
+    A valid prefix without an end marker is readable but ``complete`` stays
+    false, so interrupted captures cannot be mistaken for completed sessions.
+    A malformed/truncated JSON line is an error, never silently discarded.
+    """
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.file: Any = None
+        self.line = 0
+        self.complete = False
+        self.header: SessionHeader | None = None
+        self._elapsed = 0.0
+
+    def __enter__(self) -> "SessionReader":
+        self.file = self.path.open("rb")
+        try:
+            raw = self._read_object()
+            if raw is None or raw.get("type") != "header" or raw.get("format") != SESSION_FORMAT:
+                raise SessionError("not an HWiNFOterm session recording")
+            if type(raw.get("version")) is not int or raw["version"] != SESSION_VERSION:
+                raise SessionError(f"unsupported session version {raw.get('version')!r}; expected {SESSION_VERSION}")
+            provider = raw.get("provider")
+            if provider not in PROVIDERS:
+                raise SessionError("unsupported session provider")
+            interval = _number(raw.get("poll_interval"), "poll_interval", minimum=0.001)
+            stale_after = _number(raw.get("stale_after"), "stale_after", minimum=0.001)
+            if not 0.25 <= interval <= 5.0 or not 1.0 <= stale_after <= 120.0:
+                raise SessionError("session polling/stale intervals exceed supported recording settings")
+            self.header = SessionHeader(
+                provider=provider,
+                created_at=_timestamp(raw.get("created_at"), "created_at"),
+                poll_interval=interval,
+                stale_after=stale_after,
+                application_version=_string(raw.get("application_version", "unknown"), "application_version", 64),
+            )
+        except BaseException:
+            self.file.close()
+            self.file = None
+            raise
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        if self.file is not None:
+            self.file.close()
+            self.file = None
+
+    def _read_object(self) -> dict[str, Any] | None:
+        data = self.file.readline(MAX_LINE_BYTES + 1)
+        if not data:
+            return None
+        self.line += 1
+        if len(data) > MAX_LINE_BYTES:
+            raise SessionError(f"line {self.line} exceeds the {MAX_LINE_BYTES // (1024 * 1024)} MiB record limit")
+        try:
+            raw = json.loads(data, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+        except (ValueError, UnicodeError, RecursionError) as exc:
+            raise SessionError(f"line {self.line}: invalid session JSON ({str(exc)[:200]})") from exc
+        if not isinstance(raw, dict):
+            raise SessionError(f"line {self.line}: session record must be an object")
+        return raw
+
+    def __iter__(self) -> Iterator[SessionEvent]:
+        if self.file is None:
+            raise RuntimeError("use SessionReader as a context manager")
+        while (raw := self._read_object()) is not None:
+            if self.complete:
+                raise SessionError(f"line {self.line}: content follows the end of the session")
+            try:
+                kind = raw.get("type")
+                elapsed = _number(raw.get("elapsed"), "elapsed", minimum=0.0)
+                observed_at = _timestamp(raw.get("observed_at"), "observed_at")
+                _timestamp(self.header.created_at + elapsed, "recorded timeline")
+                if elapsed < self._elapsed:
+                    raise SessionError("elapsed time moved backwards")
+                self._elapsed = elapsed
+                if kind == "snapshot":
+                    poll = _integer(raw.get("poll_time"), "poll_time", -(2**63), 2**63 - 1)
+                    rows = raw.get("readings")
+                    if not isinstance(rows, list) or len(rows) > MAX_READING_COUNT:
+                        raise SessionError(f"readings must be a list of at most {MAX_READING_COUNT} items")
+                    readings = {}
+                    for row in rows:
+                        reading = _reading(row)
+                        if reading.key in readings:
+                            raise SessionError("duplicate reading identity")
+                        readings[reading.key] = reading
+                    state = raw.get("state")
+                    if not isinstance(state, str) or state not in {"connected", "stale", "demo"}:
+                        raise SessionError("invalid recorded source state")
+                    fresh = raw.get("fresh")
+                    if not isinstance(fresh, bool):
+                        raise SessionError("fresh must be a boolean")
+                    yield SessionEvent(kind, elapsed, observed_at, Snapshot(poll, readings), state, fresh)
+                elif kind == "error":
+                    message = _string(raw.get("message"), "source error", 8192)
+                    yield SessionEvent(kind, elapsed, observed_at, state="unavailable", message=message)
+                elif kind == "end":
+                    reason = raw.get("reason")
+                    if not isinstance(reason, str) or reason not in {"duration", "samples", "interrupted", "complete"}:
+                        raise SessionError("invalid session end reason")
+                    self.complete = True
+                    yield SessionEvent(kind, elapsed, observed_at, reason=reason)
+                else:
+                    raise SessionError("unknown session record type")
+            except SessionError as exc:
+                raise SessionError(f"line {self.line}: {exc}") from exc
+
+
+class SessionWriter:
+    """Exclusive-create writer; each complete observation is flushed to disk."""
+
+    def __init__(self, path: Path, provider: str, poll_interval: float, stale_after: float, *, created_at: float | None = None):
+        if provider not in PROVIDERS:
+            raise SessionError("unsupported recording provider")
+        self.path = Path(path)
+        self.provider = provider
+        self.poll_interval = poll_interval
+        self.stale_after = stale_after
+        self.created_at = created_at
+        self.file: TextIO | None = None
+
+    def __enter__(self) -> "SessionWriter":
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.file = self.path.open("x", encoding="utf-8", newline="\n")
+        try:
+            self.write({
+                "type": "header", "format": SESSION_FORMAT, "version": SESSION_VERSION,
+                "provider": self.provider, "application_version": __version__,
+                "created_at": self.created_at if self.created_at is not None else time.time(), "poll_interval": self.poll_interval,
+                "stale_after": self.stale_after,
+            })
+        except BaseException:
+            self.file.close()
+            self.file = None
+            raise
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        if self.file is not None:
+            self.file.close()
+            self.file = None
+
+    def write(self, document: dict[str, Any]) -> None:
+        if self.file is None:
+            raise RuntimeError("recording is not open")
+        encoded = json.dumps(document, ensure_ascii=True, allow_nan=False, separators=(",", ":")) + "\n"
+        if len(encoded) > MAX_LINE_BYTES:
+            raise SessionError("observation exceeds the recording record size limit")
+        self.file.write(encoded)
+        self.file.flush()
+
+    def snapshot(self, snapshot: Snapshot, elapsed: float, observed_at: float, state: str, fresh: bool) -> None:
+        document = snapshot_document(snapshot, self.provider, observed_at)
+        document.pop("provider")
+        document.update(type="snapshot", elapsed=elapsed, state=state, fresh=fresh)
+        self.write(document)
+
+    def error(self, message: str, elapsed: float, observed_at: float) -> None:
+        self.write({"type": "error", "elapsed": elapsed, "observed_at": observed_at, "message": message[:8192]})
+
+    def finish(self, elapsed: float, reason: str) -> None:
+        self.write({"type": "end", "elapsed": elapsed, "observed_at": time.time(), "reason": reason})
+
+
+@dataclass(slots=True)
+class CaptureResult:
+    attempts: int = 0
+    snapshots: int = 0
+    fresh_samples: int = 0
+    errors: int = 0
+    elapsed: float = 0.0
+    reason: str = "complete"
+
+
+def capture_session(
+    path: Path,
+    read: Callable[[], Snapshot],
+    *,
+    provider: str = "HWiNFO-SM2",
+    interval: float = 0.75,
+    stale_after: float = 5.0,
+    duration: float | None = None,
+    samples: int | None = None,
+    query: str = "",
+    keys: tuple[str, ...] = (),
+) -> CaptureResult:
+    """Capture at a fixed cadence until a bound or Ctrl+C, including outages.
+
+    ``samples`` bounds polling attempts, including failed ones.  Scheduling is
+    monotonic; slow provider reads skip missed deadlines instead of busy looping.
+    The caller handles filesystem errors without overwriting existing sessions.
+    """
+    if not math.isfinite(interval) or not 0.25 <= interval <= 5.0:
+        raise SessionError("recording interval must be between 0.25 and 5 seconds")
+    if duration is not None and (not math.isfinite(duration) or duration <= 0):
+        raise SessionError("recording duration must be positive and finite")
+    if samples is not None and (type(samples) is not int or samples < 1):
+        raise SessionError("sample count must be a positive integer")
+    store = TelemetryStore(stale_after=stale_after)
+    result = CaptureResult()
+    started = time.monotonic()
+    started_wall = time.time()
+    next_poll = started
+    with SessionWriter(path, provider, interval, stale_after, created_at=started_wall) as writer:
+        try:
+            while True:
+                result.attempts += 1
+                try:
+                    snapshot = read()
+                except (SharedMemoryError, OSError, ValueError, OverflowError) as exc:
+                    message = str(exc) if isinstance(exc, SharedMemoryError) else f"Shared-memory read failed: {type(exc).__name__}: {exc}"
+                    store.source_error(message)
+                    writer.error(message, time.monotonic() - started, time.time())
+                    result.errors += 1
+                else:
+                    observed_at = time.time()
+                    fresh = store.ingest(snapshot, observed_at=observed_at)
+                    _, status = store.snapshot()
+                    state = "demo" if provider == "simulated-demo" and status.state == "connected" else status.state
+                    writer.snapshot(select_snapshot(snapshot, query, keys), time.monotonic() - started, observed_at, state, fresh)
+                    result.snapshots += 1
+                    result.fresh_samples += int(fresh)
+                result.elapsed = time.monotonic() - started
+                if samples is not None and result.attempts >= samples:
+                    result.reason = "samples"
+                    break
+                if duration is not None and result.elapsed >= duration:
+                    result.reason = "duration"
+                    break
+                next_poll += interval
+                clock = time.monotonic()
+                if next_poll < clock:
+                    next_poll = clock + interval
+                wait = next_poll - clock
+                if duration is not None:
+                    wait = min(wait, max(0.0, duration - (clock - started)))
+                if wait > 0:
+                    time.sleep(wait)
+                if duration is not None and time.monotonic() - started >= duration:
+                    result.reason = "duration"
+                    break
+        except KeyboardInterrupt:
+            result.reason = "interrupted"
+        result.elapsed = time.monotonic() - started
+        writer.finish(result.elapsed, result.reason)
+    return result
+
+
+@dataclass(slots=True)
+class SessionSummary:
+    header: SessionHeader
+    snapshots: int = 0
+    fresh_samples: int = 0
+    errors: int = 0
+    elapsed: float = 0.0
+    complete: bool = False
+    reason: str = "incomplete"
+    last_snapshot: Snapshot | None = None
+    last_observed_at: float | None = None
+    last_state: str = "empty"
+    last_error: str = ""
+    sensor_keys: set[str] = field(default_factory=set)
+
+
+def inspect_session(path: Path) -> SessionSummary:
+    """Validate the full stream without retaining every snapshot in memory."""
+    with SessionReader(path) as reader:
+        summary = SessionSummary(reader.header)
+        for event in reader:
+            summary.elapsed = event.elapsed
+            if event.snapshot is not None:
+                summary.snapshots += 1
+                summary.fresh_samples += int(event.fresh)
+                summary.last_snapshot = event.snapshot
+                summary.last_observed_at = event.observed_at
+                summary.last_state = event.state
+                summary.last_error = ""
+                summary.sensor_keys.update(event.snapshot.readings)
+                if len(summary.sensor_keys) > MAX_READING_COUNT:
+                    raise SessionError(f"session contains more than {MAX_READING_COUNT} distinct readings")
+            elif event.kind == "error":
+                summary.errors += 1
+                summary.last_state = "unavailable"
+                summary.last_error = event.message
+            elif event.kind == "end":
+                summary.reason = event.reason
+        summary.complete = reader.complete
+        return summary
+
+
+def _csv_text(value: str) -> str:
+    """Spreadsheet-safe text without interpreting provider-supplied formulas."""
+    text = _safe_text(value)
+    if text.lstrip().startswith(("=", "+", "-", "@")):
+        text = "'" + text
+    return text
+
+
+def _iso_timestamp(timestamp: float) -> str:
+    try:
+        return dt.datetime.fromtimestamp(timestamp, dt.timezone.utc).isoformat(timespec="milliseconds")
+    except (ValueError, OverflowError, OSError) as exc:
+        raise SessionError("observation timestamp cannot be represented as a UTC date") from exc
+
+
+def export_csv(source: Path, destination: Path, *, query: str = "", keys: tuple[str, ...] = ()) -> int:
+    """Convert observations and explicit outage rows to long-form UTF-8 CSV.
+
+    Validate before creating output, and never replace an existing file. Header
+    and rows use stable columns, so different sensor sets need no schema changes.
+    """
+    inspect_session(source)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    rows_written = 0
+    with SessionReader(source) as reader, destination.open("x", encoding="utf-8-sig", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(("elapsed_seconds", "observed_at_utc", "provider", "source_state", "fresh", "key", "sensor", "label", "unit", "kind", "value", "minimum", "maximum", "average", "error"))
+        for event in reader:
+            if event.snapshot is not None:
+                snapshot = select_snapshot(event.snapshot, query, keys)
+                for reading in sorted(snapshot.readings.values(), key=lambda row: row.key):
+                    writer.writerow((
+                        event.elapsed, _iso_timestamp(event.observed_at), reader.header.provider,
+                        event.state, event.fresh, _csv_text(reading.key), _csv_text(reading.sensor),
+                        _csv_text(reading.label), _csv_text(reading.unit), _csv_text(reading.kind),
+                        reading.value, reading.minimum, reading.maximum, reading.average, "",
+                    ))
+                    rows_written += 1
+            elif event.kind == "error":
+                writer.writerow((event.elapsed, _iso_timestamp(event.observed_at), reader.header.provider,
+                                 "unavailable", False, "", "", "", "", "", "", "", "", "", _csv_text(event.message)))
+                rows_written += 1
+    return rows_written
+
+
+class ReplayThread:
+    """Play recorded observations into a historical TelemetryStore."""
+
+    def __init__(self, store: TelemetryStore, path: Path, speed: float = 1.0, on_update: Callable[[], None] | None = None):
+        if not math.isfinite(speed) or not 0.1 <= speed <= 100:
+            raise SessionError("replay speed must be between 0.1 and 100")
+        self.store = store
+        self.path = Path(path)
+        self.speed = speed
+        self.on_update = on_update
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True, name="hwinfo-replay")
+        self.elapsed = 0.0
+        self.finished = False
+        self._started: float | None = None
+        self._wall_origin = 0.0
+        self._next_elapsed = 0.0
+
+    def _clock(self) -> float:
+        if self._started is None or self.finished:
+            return self.elapsed
+        # Never let parsing/scheduling delays advance the store past the next
+        # observation before that observation can be ingested. The sample's
+        # original elapsed time remains exact even at accelerated playback.
+        return min(self._next_elapsed, max(self.elapsed, (time.monotonic() - self._started) * self.speed))
+
+    def _wall_clock(self) -> float:
+        return self._wall_origin + self._clock()
+
+    def start(self) -> None:
+        self.store.set_source_mode("replay")
+        self.store.set_replay_clock(self._clock, self._wall_clock)
+        self.thread.start()
+
+    def stop(self) -> None:
+        self.stop_event.set()
+        if self.thread.is_alive():
+            self.thread.join(timeout=2.0)
+
+    def _run(self) -> None:
+        try:
+            with SessionReader(self.path) as reader:
+                self._wall_origin = reader.header.created_at
+                self.store.set_limits(self.store.history_seconds, reader.header.stale_after)
+                self._started = time.monotonic()
+                for event in reader:
+                    self._next_elapsed = event.elapsed
+                    while True:
+                        delay = (event.elapsed - self._clock()) / self.speed
+                        # Short, interruptible waits avoid platform timeout
+                        # overflow for a file with a very long idle period.
+                        if self.stop_event.wait(min(0.25, max(0.0, delay))):
+                            return
+                        if self._clock() >= event.elapsed:
+                            break
+                    self.elapsed = event.elapsed
+                    if event.snapshot is not None:
+                        self.store.ingest(event.snapshot, self._wall_origin + event.elapsed, monotonic_at=event.elapsed)
+                        if event.state == "stale":
+                            self.store.source_error("REPLAY: recorded provider was stale")
+                    elif event.kind == "error":
+                        self.store.source_error(f"REPLAY: {event.message}")
+                    if self.on_update:
+                        self.on_update()
+                self.finished = True
+                suffix = "complete" if reader.complete else "incomplete recording"
+                self.store.complete_replay(f"REPLAY ENDED · historical data · {suffix}")
+        except (OSError, SessionError) as exc:
+            self.finished = True
+            self.store.source_error(f"Replay failed: {_safe_text(str(exc))}")
+            if self.on_update:
+                self.on_update()

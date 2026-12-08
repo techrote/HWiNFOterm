@@ -14,6 +14,8 @@ from typing import Any
 TILES = ["metrics", "sensors", "history", "alerts"]
 MAX_HISTORY_CHART_ROWS = 8
 HISTORY_CHART_STYLES = ("block", "stem", "point")
+SENSOR_SORTS = ("category", "sensor", "label", "value")
+SENSOR_QUALITIES = ("all", "available", "problems")
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
     "poll_interval": 0.75,
@@ -37,6 +39,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "history_groups": [],
     "active_history_group": "All",
     "metric_bar_labels": False,
+    "sensor_sort": "category",
+    "sensor_kind": "all",
+    "sensor_quality": "all",
+    "sensor_pinned_only": False,
     "tile_order": TILES.copy(),
     "hidden_tiles": [],
     "focused_tile": "metrics",
@@ -111,6 +117,14 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
     for key in ("history_initialized", "cards_initialized", "chrome_hidden", "metric_bar_labels", "history_show_averages"):
         if isinstance(raw.get(key), bool):
             cfg[key] = raw[key]
+    if raw.get("sensor_sort") in SENSOR_SORTS:
+        cfg["sensor_sort"] = raw["sensor_sort"]
+    if raw.get("sensor_quality") in SENSOR_QUALITIES:
+        cfg["sensor_quality"] = raw["sensor_quality"]
+    if isinstance(raw.get("sensor_kind"), str) and len(raw["sensor_kind"]) <= 32:
+        cfg["sensor_kind"] = raw["sensor_kind"] or "all"
+    if isinstance(raw.get("sensor_pinned_only"), bool):
+        cfg["sensor_pinned_only"] = raw["sensor_pinned_only"]
     try:
         cfg["history_columns"] = min(6, max(1, int(raw.get("history_columns", cfg["history_columns"]))))
     except (TypeError, ValueError, OverflowError):
@@ -272,8 +286,13 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
                 "below": float(row["below"]),
                 "duration": min(3600.0, max(0.0, duration)),
                 "active": row.get("active") is True,
+                "direction": "below" if row.get("direction") == "below" else "above",
+                "enabled": row.get("enabled") is not False,
                 "since": None,
             }
+            for key in ("unit", "kind"):
+                if isinstance(row.get(key), str) and len(row[key]) <= 32:
+                    item[key] = row[key]
             if all(math.isfinite(item[key]) for key in ("above", "below", "duration")) and item["above"] >= item["below"]:
                 clean_watches.append(item)
         except (KeyError, TypeError, ValueError, OverflowError):

@@ -1,0 +1,490 @@
+"""Clock, provenance, retention and poll lifecycle regressions.
+
+The explicit wall and monotonic clocks exercise long sessions without sleeping
+or depending on the machine's current epoch.
+"""
+
+import threading
+import unittest
+from dataclasses import replace
+from unittest.mock import patch
+
+from hwinfo_term.hwinfo import Reading, SharedMemoryError, Snapshot
+from hwinfo_term.model import (
+    DEFAULT_MAX_HISTORY_SAMPLES,
+    DEFAULT_MAX_RETIRED_RECORDS,
+    MAX_HISTORY_PER_SENSOR,
+    DemoThread,
+    ReaderThread,
+    TelemetryStore,
+    demo_snapshot,
+)
+
+
+def reading(index=1, value=70.0, **changes):
+    row = Reading(f"cpu:{index}", 1, 0, index, "CPU", f"Temperature {index}", "C", "temperature", value, 30.0, 90.0, 60.0)
+    return replace(row, **changes)
+
+
+def frame(sequence, *rows):
+    return Snapshot(sequence, {row.key: row for row in rows})
+
+
+class ClockSafetyTests(unittest.TestCase):
+    def test_wall_clock_rollback_cannot_keep_stopped_provider_fresh(self):
+        store = TelemetryStore(stale_after=5)
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        with patch("hwinfo_term.model.time.time", return_value=5), patch(
+            "hwinfo_term.model.time.monotonic", return_value=16
+        ):
+            records, status = store.snapshot()
+            self.assertEqual(status.state, "stale")
+            self.assertEqual(store.quality(records["cpu:1"]), "stale")
+            self.assertEqual(store.sample_age(records["cpu:1"]), 6)
+
+    def test_clock_correction_does_not_revive_a_sample_already_known_stale(self):
+        store = TelemetryStore(stale_after=5)
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        with patch("hwinfo_term.model.time.time", return_value=1000), patch(
+            "hwinfo_term.model.time.monotonic", return_value=11
+        ):
+            self.assertEqual(store.snapshot()[1].state, "stale")
+        with patch("hwinfo_term.model.time.time", return_value=101), patch(
+            "hwinfo_term.model.time.monotonic", return_value=12
+        ):
+            records, status = store.snapshot()
+            self.assertEqual(status.state, "stale")
+            self.assertEqual(store.quality(records["cpu:1"]), "stale")
+        store.ingest(frame(2, reading()), observed_at=102, monotonic_at=13)
+        self.assertEqual(store.status.state, "connected")
+
+    def test_gap_between_polled_samples_is_visible_even_if_ui_misses_it(self):
+        store = TelemetryStore(stale_after=5)
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        store.ingest(frame(2, reading()), observed_at=101, monotonic_at=20)
+        self.assertEqual(store.status.state, "connected")
+        self.assertEqual(store.status.interruption_count, 1)
+        self.assertEqual(store.status.sample_count, 2)
+
+    def test_a_single_stale_period_is_not_counted_each_frame(self):
+        store = TelemetryStore(stale_after=5)
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        for clock in (15, 16, 25):
+            with patch("hwinfo_term.model.time.time", return_value=100), patch(
+                "hwinfo_term.model.time.monotonic", return_value=clock
+            ):
+                self.assertEqual(store.snapshot()[1].state, "stale")
+        self.assertEqual(store.status.interruption_count, 1)
+        store.ingest(frame(2, reading()), observed_at=101, monotonic_at=26)
+        with patch("hwinfo_term.model.time.time", return_value=102), patch(
+            "hwinfo_term.model.time.monotonic", return_value=32
+        ):
+            store.snapshot()
+        self.assertEqual(store.status.interruption_count, 2)
+
+    def test_ingestion_after_wall_clock_reset_starts_an_ordered_chart_segment(self):
+        store = TelemetryStore()
+        store.ingest(frame(1, reading(value=70)), observed_at=100, monotonic_at=10)
+        store.ingest(frame(2, reading(value=71)), observed_at=101, monotonic_at=11)
+        store.ingest(frame(3, reading(value=72)), observed_at=50, monotonic_at=12)
+        with patch("hwinfo_term.model.time.monotonic", return_value=12):
+            self.assertEqual(store.history_for("cpu:1"), [(50, 72)])
+        self.assertEqual(store.status.clock_reset_count, 1)
+        self.assertEqual(store.status.interruption_count, 1)
+
+    def test_nonfinite_times_are_rejected_without_mutating_state(self):
+        for name in ("observed_at", "monotonic_at"):
+            for value in (float("inf"), float("nan"), -float("inf")):
+                with self.subTest(name=name, value=value):
+                    store = TelemetryStore()
+                    with self.assertRaisesRegex(ValueError, "finite"):
+                        store.ingest(frame(1, reading()), **{name: value})
+                    self.assertEqual(store.records, {})
+                    self.assertEqual(store.status.sample_count, 0)
+
+
+class HistoryRetentionTests(unittest.TestCase):
+    def test_default_resource_bounds_are_explicit(self):
+        store = TelemetryStore()
+        self.assertEqual(store.max_history_samples, DEFAULT_MAX_HISTORY_SAMPLES)
+        self.assertEqual(store.max_retired_records, DEFAULT_MAX_RETIRED_RECORDS)
+        self.assertEqual(store.history_sample_limit, MAX_HISTORY_PER_SENSOR)
+
+    def test_stalled_and_removed_histories_expire_without_new_valid_samples(self):
+        store = TelemetryStore(history_seconds=30)
+        store.ingest(frame(1, reading(1), reading(2)), observed_at=100, monotonic_at=10)
+        store.ingest(frame(2, reading(1)), observed_at=101, monotonic_at=11)
+        with patch("hwinfo_term.model.time.monotonic", return_value=42):
+            self.assertEqual(store.history_for("cpu:1"), [])
+            self.assertEqual(store.history_for("cpu:2"), [])
+            records, _ = store.snapshot()
+        self.assertIn("cpu:1", records, "present unavailable data is not a retired record")
+        self.assertNotIn("cpu:2", records)
+
+    def test_unchanged_poll_prunes_history_at_the_explicit_observation_time(self):
+        store = TelemetryStore(history_seconds=30)
+        snapshot = frame(1, reading())
+        store.ingest(snapshot, observed_at=100, monotonic_at=10)
+        self.assertFalse(store.ingest(snapshot, observed_at=131, monotonic_at=11))
+        self.assertEqual(store.records["cpu:1"].history, __import__("collections").deque())
+        self.assertEqual(store.status.sample_count, 1)
+
+    def test_missing_values_do_not_retain_previous_history_beyond_window(self):
+        store = TelemetryStore(history_seconds=30)
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        store.ingest(frame(2, reading(value=None)), observed_at=131, monotonic_at=41)
+        self.assertEqual(store.history_sample_count, 0)
+        self.assertEqual(store.quality(store.records["cpu:1"], 131), "missing")
+
+    def test_global_sample_budget_is_fair_across_present_readings(self):
+        store = TelemetryStore(history_seconds=900, max_history_samples=12)
+        rows = [reading(index) for index in range(4)]
+        for sequence in range(50):
+            store.ingest(frame(sequence, *rows), observed_at=100 + sequence, monotonic_at=10 + sequence)
+            self.assertLessEqual(store.history_sample_count, 12)
+        self.assertEqual(store.history_sample_limit, 3)
+        for record in store.records.values():
+            self.assertEqual(len(record.history), 3)
+            self.assertEqual(record.history[0][0], 147)
+
+    def test_catalogue_growth_rebalances_old_history_before_adding_new_samples(self):
+        store = TelemetryStore(max_history_samples=8)
+        for sequence in range(8):
+            store.ingest(frame(sequence, reading(0)), observed_at=100 + sequence, monotonic_at=10 + sequence)
+        self.assertEqual(store.history_sample_count, 8)
+        store.ingest(frame(8, *(reading(i) for i in range(4))), observed_at=108, monotonic_at=18)
+        self.assertEqual(store.history_sample_limit, 2)
+        self.assertLessEqual(store.history_sample_count, 8)
+        store.ingest(frame(9, *(reading(i) for i in range(4))), observed_at=109, monotonic_at=19)
+        self.assertEqual({len(row.history) for row in store.records.values()}, {2})
+
+    def test_budget_smaller_than_catalogue_still_has_a_hard_total_bound(self):
+        store = TelemetryStore(max_history_samples=2)
+        store.ingest(frame(1, *(reading(i) for i in range(3))), observed_at=100, monotonic_at=10)
+        self.assertEqual(store.history_sample_limit, 0)
+        self.assertEqual(store.history_sample_count, 0)
+        self.assertEqual(len(store.records), 3)
+
+    def test_retired_metadata_has_a_bounded_recent_cache(self):
+        store = TelemetryStore(max_retired_records=2)
+        for index in range(20):
+            store.ingest(frame(index, reading(index)), observed_at=100 + index, monotonic_at=10 + index)
+            self.assertLessEqual(store.retired_record_count, 2)
+            self.assertLessEqual(len(store.records), 3)
+        self.assertEqual(set(store.records), {"cpu:17", "cpu:18", "cpu:19"})
+        self.assertIsNone(store.records["cpu:17"].value)
+        self.assertEqual(store.records["cpu:19"].value, 70)
+
+    def test_reappearing_record_restores_its_retained_history_and_leaves_retired_cache(self):
+        store = TelemetryStore()
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        store.ingest(frame(2), observed_at=101, monotonic_at=11)
+        store.ingest(frame(3, reading(value=71)), observed_at=102, monotonic_at=12)
+        with patch("hwinfo_term.model.time.monotonic", return_value=12):
+            self.assertEqual(store.history_for("cpu:1"), [(100, 70), (102, 71)])
+        self.assertEqual(store.retired_record_count, 0)
+
+    def test_unit_or_kind_changes_cannot_mix_in_one_history(self):
+        for changes in ({"unit": "F"}, {"kind": "voltage"}):
+            with self.subTest(changes=changes):
+                store = TelemetryStore()
+                store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+                store.ingest(frame(2, reading(value=80, **changes)), observed_at=101, monotonic_at=11)
+                with patch("hwinfo_term.model.time.monotonic", return_value=11):
+                    self.assertEqual(store.history_for("cpu:1"), [(101, 80)])
+
+    def test_nonfinite_injected_data_never_enters_history_or_current_value(self):
+        store = TelemetryStore()
+        store.ingest(frame(1, reading(value=float("nan"), minimum=float("inf"))), observed_at=100, monotonic_at=10)
+        record = store.records["cpu:1"]
+        self.assertIsNone(record.value)
+        self.assertIsNone(record.reading.minimum)
+        self.assertEqual(store.history_sample_count, 0)
+
+    def test_snapshot_dict_mutation_does_not_change_the_cached_comparison(self):
+        store = TelemetryStore()
+        data = {"cpu:1": reading()}
+        snap = Snapshot(1, data)
+        store.ingest(snap, observed_at=100, monotonic_at=10)
+        data["cpu:1"] = reading(value=99)
+        self.assertTrue(store.ingest(snap, observed_at=101, monotonic_at=11))
+        self.assertEqual(store.records["cpu:1"].value, 99)
+
+    def test_reduced_limits_expire_stalled_history_using_elapsed_time(self):
+        store = TelemetryStore(history_seconds=900)
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        with patch("hwinfo_term.model.time.monotonic", return_value=50):
+            store.set_limits(30, 3)
+        self.assertEqual(store.history_sample_count, 0)
+        self.assertEqual(store.stale_after, 3)
+
+
+class HistoryContinuityTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = 0.0
+        self.store = TelemetryStore(
+            history_seconds=30, monotonic_clock=lambda: self.clock,
+            wall_clock=lambda: 1000 + self.clock,
+        )
+
+    def sample(self, sequence, value=70):
+        self.store.ingest(frame(sequence, reading(value=value)))
+
+    def test_short_source_error_splits_summary_history_but_keeps_chart_history(self):
+        self.sample(1)
+        self.clock = 1
+        self.sample(2, 71)
+        self.store.source_error("brief interruption")
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [])
+        # Same-timestamp recovery must not accidentally include older samples.
+        self.sample(3, 72)
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [(1001, 72)])
+        self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70), (1001, 71), (1001, 72)])
+
+    def test_successful_identical_read_cannot_restore_summary_continuity(self):
+        self.sample(1)
+        self.store.source_error("brief interruption")
+        self.assertFalse(self.store.ingest(frame(1, reading())))
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [])
+        self.sample(2)
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [(1000, 70)])
+
+    def test_missing_readings_and_removed_readings_each_break_continuity(self):
+        self.sample(1)
+        self.clock = 1
+        self.sample(2, None)
+        self.clock = 2
+        self.sample(3, 72)
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [(1002, 72)])
+        self.clock = 3
+        self.store.ingest(frame(4))
+        self.clock = 4
+        self.sample(5, 74)
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [(1004, 74)])
+        self.assertEqual(len(self.store.history_for("cpu:1")), 3)
+
+    def test_stale_gap_breaks_continuity_without_explicit_source_error(self):
+        self.sample(1)
+        self.clock = 6
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [])
+        self.sample(2, 76)
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [(1006, 76)])
+        self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70), (1006, 76)])
+
+    def test_pruned_history_never_resurrects_an_old_continuity_segment(self):
+        self.sample(1)
+        self.store.source_error("brief interruption")
+        for sequence in range(2, 50):
+            self.clock += 1
+            self.sample(sequence, sequence)
+        history = self.store.history_for("cpu:1")
+        continuous = self.store.continuous_history_for("cpu:1")
+        self.assertEqual(continuous, history)
+        self.assertLessEqual(len(history), 31)
+        continuous.clear()
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), history)
+
+
+class SourceProvenanceTests(unittest.TestCase):
+    def test_demo_stays_demo_through_ingest_failure_and_recovery(self):
+        store = TelemetryStore(source_mode="demo")
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        self.assertEqual(store.status.state, "demo")
+        store.source_error("sample unavailable", now=101)
+        store.ingest(frame(2, reading()), observed_at=102, monotonic_at=12)
+        self.assertEqual(store.status.state, "demo")
+        self.assertIn("SIMULATED", store.status.message)
+
+    def test_source_mode_cannot_change_after_accepting_data(self):
+        store = TelemetryStore()
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        with self.assertRaisesRegex(ValueError, "before reading"):
+            store.set_source_mode("demo")
+        self.assertEqual(store.source_mode, "live")
+
+    def test_unknown_source_mode_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "source mode"):
+            TelemetryStore(source_mode="automatic-demo")
+
+    def test_replay_data_never_reports_good_or_connected(self):
+        store = TelemetryStore(source_mode="replay")
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        with patch("hwinfo_term.model.time.time", return_value=101), patch(
+            "hwinfo_term.model.time.monotonic", return_value=11
+        ):
+            records, status = store.snapshot()
+            self.assertEqual(status.state, "replay")
+            self.assertEqual(store.quality(records["cpu:1"]), "historical")
+
+    def test_replay_end_freezes_chart_window_and_historical_values(self):
+        store = TelemetryStore(source_mode="replay", history_seconds=30)
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        with patch("hwinfo_term.model.time.monotonic", return_value=11):
+            store.complete_replay()
+        with patch("hwinfo_term.model.time.time", return_value=9000), patch(
+            "hwinfo_term.model.time.monotonic", return_value=9000
+        ):
+            records, status = store.snapshot()
+            self.assertEqual(status.state, "replay_complete")
+            self.assertEqual(store.quality(records["cpu:1"]), "historical")
+            self.assertEqual(store.history_for("cpu:1"), [(100, 70)])
+
+    def test_replay_end_does_not_revive_a_failed_final_source(self):
+        store = TelemetryStore(source_mode="replay")
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        with patch("hwinfo_term.model.time.monotonic", return_value=11):
+            store.source_error("recorded mapping offline", now=101)
+            store.complete_replay()
+        self.assertEqual(store.status.state, "replay_complete")
+        self.assertIn("ended unavailable", store.status.message)
+        self.assertEqual(store.quality(store.records["cpu:1"]), "unavailable")
+
+    def test_completed_replay_retains_missing_quality_and_rejects_later_ingest(self):
+        store = TelemetryStore(source_mode="replay")
+        store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+        store.ingest(frame(2), observed_at=101, monotonic_at=11)
+        store.complete_replay()
+        self.assertEqual(store.quality(store.records["cpu:1"]), "missing")
+        with self.assertRaisesRegex(ValueError, "completed replay"):
+            store.ingest(frame(3, reading()), observed_at=102, monotonic_at=12)
+
+    def test_demo_reading_id_is_stable_across_provider_samples(self):
+        first, second = demo_snapshot(1, now=100), demo_snapshot(2, now=101)
+        self.assertNotEqual(first.poll_time, second.poll_time)
+        for key in first.readings:
+            self.assertEqual(first.readings[key].reading_id, second.readings[key].reading_id)
+
+
+class ReplayClockTests(unittest.TestCase):
+    def setUp(self):
+        self.elapsed = 0.0
+        self.store = TelemetryStore(source_mode="replay", history_seconds=60)
+        self.store.set_replay_clock(lambda: self.elapsed, lambda: 1000.0 + self.elapsed)
+
+    def test_history_spacing_and_age_use_recorded_time_not_playback_wall_clock(self):
+        self.store.ingest(frame(1, reading()))
+        self.elapsed = 30
+        self.store.ingest(frame(2, reading(value=71)))
+        # The real UI clock can be many years later. Explicit now arguments
+        # from ordinary display routines must not leak into replay freshness.
+        with patch("hwinfo_term.model.time.time", return_value=9_000_000), patch(
+            "hwinfo_term.model.time.monotonic", return_value=8_000_000
+        ):
+            records, status = self.store.snapshot()
+            self.assertEqual(status.state, "replay")
+            self.assertEqual(self.store.quality(records["cpu:1"], now=9_000_000), "historical")
+            self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70), (1030, 71)])
+            self.assertEqual(self.store.source_age(), 0)
+
+    def test_virtual_stale_gap_and_age_pruning_are_preserved_at_any_playback_speed(self):
+        self.store.ingest(frame(1, reading()))
+        self.elapsed = 6
+        self.assertEqual(self.store.snapshot()[1].state, "stale")
+        self.elapsed = 61
+        self.assertEqual(self.store.history_for("cpu:1"), [])
+        self.store.ingest(frame(2, reading(value=72)))
+        self.assertEqual(self.store.status.state, "replay")
+        self.assertEqual(self.store.status.interruption_count, 1)
+        self.assertEqual(self.store.history_for("cpu:1"), [(1061, 72)])
+
+    def test_source_failure_and_completion_use_the_same_virtual_clock(self):
+        self.store.ingest(frame(1, reading()))
+        self.elapsed = 2
+        self.store.source_error("recorded interruption")
+        self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70)])
+        self.store.complete_replay()
+        self.elapsed = 1000
+        self.store.complete_replay()  # Completion is idempotent, not a new age.
+        self.assertEqual(self.store.source_age(), 2)
+        self.assertEqual(self.store.observation_time(), 1002)
+        self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70)])
+        self.assertEqual(self.store.quality(self.store.records["cpu:1"]), "unavailable")
+
+    def test_replay_clock_cannot_be_changed_after_samples_or_attached_to_live_store(self):
+        self.store.ingest(frame(1, reading()))
+        with self.assertRaisesRegex(ValueError, "before reading"):
+            self.store.set_replay_clock(lambda: 1, lambda: 1)
+        with self.assertRaisesRegex(ValueError, "replay source mode"):
+            TelemetryStore().set_replay_clock(lambda: 1, lambda: 1)
+
+    def test_constructor_clocks_support_deterministic_live_duration_tests(self):
+        store = TelemetryStore(monotonic_clock=lambda: self.elapsed, wall_clock=lambda: 1000 + self.elapsed)
+        store.ingest(frame(1, reading()))
+        self.elapsed = 7
+        self.assertEqual(store.snapshot()[1].state, "stale")
+        self.assertEqual(store.source_age(), 7)
+        self.assertEqual(store.sample_age(store.records["cpu:1"]), 7)
+
+
+class PollLifecycleTests(unittest.TestCase):
+    def test_manual_retry_wakes_failure_backoff_and_only_success_restores_source(self):
+        store = TelemetryStore()
+        failed = threading.Event()
+        recovered = threading.Event()
+        calls = []
+        def read():
+            calls.append(1)
+            if len(calls) == 1:
+                failed.set()
+                raise SharedMemoryError("provider offline")
+            return frame(len(calls), reading())
+        reader = ReaderThread(store, interval=5, on_update=recovered.set)
+        with patch("hwinfo_term.model.read_snapshot", side_effect=read):
+            reader.start()
+            try:
+                self.assertTrue(failed.wait(1))
+                # Wait for the store transition, without polling on a sleep.
+                with store.lock:
+                    pass
+                reader.retry_now()
+                self.assertTrue(recovered.wait(1), "manual retry should bypass ten-second backoff")
+                self.assertEqual(store.status.state, "connected")
+            finally:
+                reader.stop()
+        self.assertFalse(reader.thread.is_alive())
+        self.assertGreaterEqual(len(calls), 2)
+
+    def test_stop_wakes_long_backoff(self):
+        reader = ReaderThread(TelemetryStore(), interval=5)
+        failed = threading.Event()
+        def read():
+            failed.set()
+            raise SharedMemoryError("offline")
+        with patch("hwinfo_term.model.read_snapshot", side_effect=read):
+            reader.start()
+            self.assertTrue(failed.wait(1))
+            reader.stop()
+        self.assertFalse(reader.thread.is_alive())
+
+    def test_interval_validation_and_clamping_are_shared_by_both_pollers(self):
+        for poller in (ReaderThread, DemoThread):
+            with self.subTest(poller=poller.__name__):
+                reader = poller(TelemetryStore(), interval=5)
+                reader.set_interval(0.01)
+                self.assertEqual(reader.interval, 0.25)
+                reader.set_interval(100)
+                self.assertEqual(reader.interval, 5)
+                for value in (float("nan"), float("inf")):
+                    with self.assertRaisesRegex(ValueError, "finite"):
+                        reader.set_interval(value)
+                self.assertEqual(reader.interval, 5)
+                reader.stop()
+
+    def test_reader_callback_can_stop_its_own_thread(self):
+        store = TelemetryStore()
+        reader = ReaderThread(store, interval=1)
+        stopped = threading.Event()
+        def finish():
+            reader.stop()
+            stopped.set()
+        reader.on_update = finish
+        with patch("hwinfo_term.model.read_snapshot", return_value=frame(1, reading())):
+            reader.start()
+            self.assertTrue(stopped.wait(1))
+            reader.thread.join(1)
+        self.assertFalse(reader.thread.is_alive())
+        self.assertEqual(store.status.state, "connected")
+
+
+if __name__ == "__main__":
+    unittest.main()
