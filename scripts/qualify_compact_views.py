@@ -1,4 +1,4 @@
-"""Qualify minimum-size Cards/Recent through a real POSIX PTY.
+"""Qualify minimum-size Cards/Recent/History through a real POSIX PTY.
 
 Every source is synthetic. The live case checks live UI styling using an
 injected reader; it does not establish HWiNFO hardware compatibility. Replay
@@ -53,6 +53,8 @@ def _worker(mode: str, state: Path, report: Path) -> int:
         recording = state / "recording.jsonl"
         with SessionWriter(recording, "simulated-demo", .25, 5.0, created_at=1_700_000_000.0) as writer:
             for sequence in range(8):
+                if sequence == 2:
+                    writer.error("Synthetic qualification interruption", .375, 1_700_000_000.375)
                 writer.snapshot(snapshot(sequence), sequence * .25, 1_700_000_000.0 + sequence * .25, "demo", True)
             writer.finish(1.75, "samples")
         app = TUIApp(state, config, replay_path=recording, replay_speed=100.0)
@@ -67,10 +69,13 @@ def _worker(mode: str, state: Path, report: Path) -> int:
             def run(self):
                 sequence = 0
                 while not self.stopped.is_set():
+                    if sequence == 2:
+                        app.store.source_error("Synthetic qualification interruption")
                     app.store.ingest(snapshot(sequence))
                     app.store.notify_update(app._source_updated.set)
                     sequence += 1
-                    self.stopped.wait(.25)
+                    if sequence >= 3:
+                        self.stopped.wait(.25)
 
             def start(self):
                 self.thread.start()
@@ -86,11 +91,14 @@ def _worker(mode: str, state: Path, report: Path) -> int:
 
     def capture(width, height, records, status):
         render(width, height, records, status)
-        if app.view in {"cards", "recent"} and records and app.overlay is None:
+        if app.view in {"cards", "recent", "history"} and records and app.overlay is None:
             hidden = bool(app.config.get("chrome_hidden"))
             name = f"{app.view}:{app.selected_sensor}:{'hidden' if hidden else 'full'}"
+            if app.view == "history":
+                name += f":{app.config.get('history_x_axis', 'samples')}:{app.config.get('history_chart_seconds', 60)}"
             frames[name] = {
                 "view": app.view, "selected": app.selected_sensor, "chrome_hidden": hidden,
+                "history_axis": app.config.get("history_x_axis", "samples"), "history_chart_seconds": app.config.get("history_chart_seconds", 60),
                 "source_state": status.state, "rows": ["".join(cell.char for cell in row).rstrip() for row in app.previous_frame],
                 "hits_within_terminal": all(0 <= hit.x and hit.x + hit.width <= width and
                                              0 <= hit.y and hit.y + hit.height <= height for hit in app.hits),
@@ -147,7 +155,13 @@ def qualify(output: Path) -> dict[str, object]:
             actions = [(b"", "cards:fixture:00:full"), (b"\x1b[F", "cards:missing:fixture:full"),
                        (b"\x1b[H7", "recent:fixture:00:full"), (b"\x1b[F", "recent:missing:fixture:full"),
                        (b"\x1bOQ", "recent:missing:fixture:hidden"), (b"\x1b[H", "recent:fixture:00:hidden"),
-                       (b"8", "cards:fixture:00:hidden"), (b"\x1b[F", "cards:missing:fixture:hidden")]
+                       (b"8", "cards:fixture:00:hidden"), (b"\x1b[F", "cards:missing:fixture:hidden"),
+                       (b"\x1b[H3", "history:fixture:00:hidden:samples:60"),
+                       (b"z{", "history:fixture:00:hidden:time:30"), (b"}", "history:fixture:00:hidden:time:60"),
+                       (b"z\x1bOQ", "history:fixture:00:full:samples:60"),
+                       (b"z{", "history:fixture:00:full:time:30"), (b"}", "history:fixture:00:full:time:60"),
+                       (b"8\x1b[F3", "history:missing:fixture:full:time:60"),
+                       (b"\x1bOQ", "history:missing:fixture:hidden:time:60")]
             try:
                 for action, expected in actions:
                     if action:
@@ -176,9 +190,20 @@ def qualify(output: Path) -> dict[str, object]:
                     expected_value = "MISSING" if frame["selected"] == "missing:fixture" else "°C"
                     if expected_value not in text:
                         result["failures"].append(f"{mode}/{name}: value/quality missing")
+                    expected_label = "missing:fixture" if frame["selected"] == "missing:fixture" else "Fixture CPU 0"
+                    if expected_label not in text:
+                        result["failures"].append(f"{mode}/{name}: selected reading label missing")
                     marker = {"live": "SM2", "demo": "DEMO" if frame["chrome_hidden"] else "SIMULATED DATA", "replay": "REPLAY"}[mode]
                     if marker not in frame["rows"][0]:
                         result["failures"].append(f"{mode}/{name}: source provenance missing")
+                    if frame["view"] == "history" and frame["selected"] == "fixture:00":
+                        if "!" not in frame["rows"][8 if frame["chrome_hidden"] else 6]:
+                            result["failures"].append(f"{mode}/{name}: retained interruption marker missing")
+                        if frame["history_axis"] == "time":
+                            seconds = frame["history_chart_seconds"]
+                            window = f"{seconds / 60:g}m" if seconds >= 60 else f"{seconds}s"
+                            if f"Time {window}" not in text:
+                                result["failures"].append(f"{mode}/{name}: elapsed-time window label missing")
                 result["cases"].append({"source_mode": mode, "exit_code": process.returncode,
                                         "terminal_restored": restored, "output_bytes": output_bytes, "frames": frames})
             finally:

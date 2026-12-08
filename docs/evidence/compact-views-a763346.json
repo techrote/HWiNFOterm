@@ -1,0 +1,513 @@
+{
+  "source_commit": "a76334605dc46e0daa7b33cbef5cdf54d230ce7a",
+  "source_dirty": false,
+  "module_sha256": {
+    "src/hwinfo_term/__init__.py": "45adf23c0d6c5d195d53a3b69090ab638d28aa66a9ca144daff6deeae0c59c46",
+    "src/hwinfo_term/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
+    "src/hwinfo_term/analytics.py": "a52b8b516f6e7b05e786176d47e86af0fddb5a7fb1eca79ff565a0b79d08ba16",
+    "src/hwinfo_term/cli.py": "d88a515715b65049f6f29456d6e46d2aa99241eddba33652b7d1234faabb95a9",
+    "src/hwinfo_term/config.py": "b9da3e643829d807818e6431e71bfeda678cf914daeb85939dca875dbff5b970",
+    "src/hwinfo_term/diagnostics.py": "b02e626803fadfc1cd3bfc6d55c82ec4741a442d99b241d381169536cc2211a0",
+    "src/hwinfo_term/history.py": "ed75a8ce90ca0566a8a2d9f733078f87bdab3c59dd25ff6750338074951565cc",
+    "src/hwinfo_term/hwinfo.py": "46c50fb0282a060321ebc1050104242bcb8f892c8d11ad0e0e335e573302460b",
+    "src/hwinfo_term/model.py": "b60403334264829619194c74bf6a578f9a401fb7156e8d8145cbf220c0a8d190",
+    "src/hwinfo_term/queries.py": "9e97440fa3a786f3f6f9b398bfd21f53254d003174cf43d797e83411ea615d40",
+    "src/hwinfo_term/session_stats.py": "4190a1dda431c20172fed22020c5b5228190d942919e10623719295163d9f809",
+    "src/hwinfo_term/sessions.py": "f680405be990c9647f237420f303f96683c5a0363ec2bee62b7778a5e3779009",
+    "src/hwinfo_term/terminal.py": "0d6f09fe3583729b71c678abba68be30db641963d509a979cee843a88f497f85",
+    "src/hwinfo_term/theme.py": "78b0a0f3891931fca73e4318eae6287a9b9303496ea80a338d1b0e7353ebdc4c",
+    "src/hwinfo_term/tui.py": "241821ccc6401b150f212f80a97ebf9d95e8c36602d4d646ee493ce4d6e6645e",
+    "src/hwinfo_term/windows_input.py": "2deb928e921a684248a70c36c82c81ec717f28e7c395f2856ec8797e149090fd"
+  },
+  "harness_sha256": "c292540e87e6bc0e27b2cb82bc8118274a8606f073eb1b46e4800ec7d8ef0dee",
+  "synthetic": true,
+  "live_hwinfo_qualified": false,
+  "platform": "linux",
+  "python": "3.12.16",
+  "terminal_columns": 40,
+  "terminal_rows": 10,
+  "cases": [
+    {
+      "source_mode": "live",
+      "exit_code": 0,
+      "terminal_restored": true,
+      "output_bytes": 4080,
+      "frames": {
+        "cards:fixture:00:full": {
+          "view": "cards",
+          "selected": "fixture:00",
+          "chrome_hidden": false,
+          "source_state": "connected",
+          "rows": [
+            " HIDE  HWiNFOterm  HWiNFO SM2",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " CONNECTED  \u00b7  8 readings  \u00b7  last chang",
+            " CARDS    [-] 1 col [+] [ + Add card ]",
+            "  N add \u00b7 Enter assign \u00b7 Del remove \u00b7",
+            "  \u203a Fixture CPU 0              40.0 \u00b0C",
+            "  1/9 Samples \u2585",
+            "  \u2191\u2193 select \u00b7 wheel scrolls",
+            " Read-only HWiNFO reader",
+            " N add   Enter assign   Del remove   Ct"
+          ],
+          "hits_within_terminal": true
+        },
+        "cards:missing:fixture:full": {
+          "view": "cards",
+          "selected": "missing:fixture",
+          "chrome_hidden": false,
+          "source_state": "connected",
+          "rows": [
+            " HIDE  HWiNFOterm  HWiNFO SM2",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " CONNECTED  \u00b7  8 readings  \u00b7  last chang",
+            " CARDS    [-] 1 col [+] [ + Add card ]",
+            "  N add \u00b7 Enter assign \u00b7 Del remove \u00b7",
+            "  \u203a missing:fixture            MISSING",
+            "  9/9 Samples No history",
+            "  \u2191\u2193 select \u00b7 wheel scrolls",
+            " Read-only HWiNFO reader",
+            " N add   Enter assign   Del remove   Ct"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:fixture:00:full": {
+          "view": "recent",
+          "selected": "fixture:00",
+          "chrome_hidden": false,
+          "source_state": "connected",
+          "rows": [
+            " HIDE  HWiNFOterm  HWiNFO SM2",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " CONNECTED  \u00b7  8 readings  \u00b7  last chang",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  \u2191\u2193 select \u00b7 Enter history \u00b7 Z axis",
+            "  \u203a Fixture CPU 0              40.0 \u00b0C",
+            "  1/9 Samples \u2585",
+            " Read-only HWiNFO reader",
+            " \u2190\u2192 group   \u2191\u2193 select metric   [ ] colu"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:missing:fixture:full": {
+          "view": "recent",
+          "selected": "missing:fixture",
+          "chrome_hidden": false,
+          "source_state": "connected",
+          "rows": [
+            " HIDE  HWiNFOterm  HWiNFO SM2",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " CONNECTED  \u00b7  8 readings  \u00b7  last chang",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  \u2191\u2193 select \u00b7 Enter history \u00b7 Z axis",
+            "  \u203a missing:fixture            MISSING",
+            "  9/9 Samples No history",
+            " Read-only HWiNFO reader",
+            " \u2190\u2192 group   \u2191\u2193 select metric   [ ] colu"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:missing:fixture:hidden": {
+          "view": "recent",
+          "selected": "missing:fixture",
+          "chrome_hidden": true,
+          "source_state": "connected",
+          "rows": [
+            " SHOW  SM2 LIVE  Header hidden \u00b7 F2 sho",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  missing Avg off [A] \u00b7 drag \u2194 divider",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 missing:fixture            MISSING \u2502",
+            " \u2502 Waiting for sensor\u2502 Y \u2014            \u2502",
+            " \u2502                   \u2194 M \u2014            \u2502",
+            " \u2502 No samples yet                     \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25e2"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:fixture:00:hidden": {
+          "view": "recent",
+          "selected": "fixture:00",
+          "chrome_hidden": true,
+          "source_state": "connected",
+          "rows": [
+            " SHOW  SM2 LIVE  Header hidden \u00b7 F2 sho",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  Fixture Avg off [A] \u00b7 drag \u2194 divider",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 Fixture CPU 0              41.0 \u00b0C \u2502",
+            " \u2502 \u2581\u2588                \u2502 Y 41.0\u00b0C       \u2502",
+            " \u2502                   \u2194 M 41.0\u00b0C       \u2502",
+            " \u2502 Samples \u00b7 Y 40.0 \u00b0C\u201341.0 \u00b0C        \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500Card set 1 of 9 \u00b7 wheel scro\u25e2"
+          ],
+          "hits_within_terminal": true
+        },
+        "cards:fixture:00:hidden": {
+          "view": "cards",
+          "selected": "fixture:00",
+          "chrome_hidden": true,
+          "source_state": "connected",
+          "rows": [
+            " SHOW  SM2 LIVE  Header hidden \u00b7 F2 sho",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 Fixture CPU 0              41.0 \u00b0C \u2502",
+            " \u2502 \u2581\u2588                \u2502 Y 41.0\u00b0C       \u2502",
+            " \u2502                   \u2194 M 41.0\u00b0C       \u2502",
+            " \u2502 Samples \u00b7 Y 40.0 \u00b0C\u201341.0 \u00b0C        \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25e2",
+            "",
+            "",
+            "          Card set 1 of 9 \u00b7 wheel scro"
+          ],
+          "hits_within_terminal": true
+        },
+        "cards:missing:fixture:hidden": {
+          "view": "cards",
+          "selected": "missing:fixture",
+          "chrome_hidden": true,
+          "source_state": "connected",
+          "rows": [
+            " SHOW  SM2 LIVE  Header hidden \u00b7 F2 sho",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 missing:fixture            MISSING \u2502",
+            " \u2502 Waiting for sensor\u2502 Y \u2014            \u2502",
+            " \u2502                   \u2194 M \u2014            \u2502",
+            " \u2502 No samples yet                     \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25e2",
+            "",
+            "",
+            ""
+          ],
+          "hits_within_terminal": true
+        }
+      }
+    },
+    {
+      "source_mode": "demo",
+      "exit_code": 0,
+      "terminal_restored": true,
+      "output_bytes": 4085,
+      "frames": {
+        "cards:fixture:00:full": {
+          "view": "cards",
+          "selected": "fixture:00",
+          "chrome_hidden": false,
+          "source_state": "demo",
+          "rows": [
+            " HIDE  HWiNFOterm  SIMULATED DATA",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " DEMO  \u00b7  8 readings  \u00b7  last change 0.1",
+            " CARDS    [-] 1 col [+] [ + Add card ]",
+            "  N add \u00b7 Enter assign \u00b7 Del remove \u00b7",
+            "  \u203a Fixture CPU 0              40.0 \u00b0C",
+            "  1/9 Samples \u2585",
+            "  \u2191\u2193 select \u00b7 wheel scrolls",
+            " Synthetic demo values \u00b7 never presented",
+            " N add   Enter assign   Del remove   Ct"
+          ],
+          "hits_within_terminal": true
+        },
+        "cards:missing:fixture:full": {
+          "view": "cards",
+          "selected": "missing:fixture",
+          "chrome_hidden": false,
+          "source_state": "demo",
+          "rows": [
+            " HIDE  HWiNFOterm  SIMULATED DATA",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " DEMO  \u00b7  8 readings  \u00b7  last change 0.1",
+            " CARDS    [-] 1 col [+] [ + Add card ]",
+            "  N add \u00b7 Enter assign \u00b7 Del remove \u00b7",
+            "  \u203a missing:fixture            MISSING",
+            "  9/9 Samples No history",
+            "  \u2191\u2193 select \u00b7 wheel scrolls",
+            " Synthetic demo values \u00b7 never presented",
+            " N add   Enter assign   Del remove   Ct"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:fixture:00:full": {
+          "view": "recent",
+          "selected": "fixture:00",
+          "chrome_hidden": false,
+          "source_state": "demo",
+          "rows": [
+            " HIDE  HWiNFOterm  SIMULATED DATA",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " DEMO  \u00b7  8 readings  \u00b7  last change 0.1",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  \u2191\u2193 select \u00b7 Enter history \u00b7 Z axis",
+            "  \u203a Fixture CPU 0              40.0 \u00b0C",
+            "  1/9 Samples \u2585",
+            " Synthetic demo values \u00b7 never presented",
+            " \u2190\u2192 group   \u2191\u2193 select metric   [ ] colu"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:missing:fixture:full": {
+          "view": "recent",
+          "selected": "missing:fixture",
+          "chrome_hidden": false,
+          "source_state": "demo",
+          "rows": [
+            " HIDE  HWiNFOterm  SIMULATED DATA",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " DEMO  \u00b7  8 readings  \u00b7  last change 0.1",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  \u2191\u2193 select \u00b7 Enter history \u00b7 Z axis",
+            "  \u203a missing:fixture            MISSING",
+            "  9/9 Samples No history",
+            " Synthetic demo values \u00b7 never presented",
+            " \u2190\u2192 group   \u2191\u2193 select metric   [ ] colu"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:missing:fixture:hidden": {
+          "view": "recent",
+          "selected": "missing:fixture",
+          "chrome_hidden": true,
+          "source_state": "demo",
+          "rows": [
+            " SHOW  DEMO  Header hidden \u00b7 F2 shows i",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  missing Avg off [A] \u00b7 drag \u2194 divider",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 missing:fixture            MISSING \u2502",
+            " \u2502 Waiting for sensor\u2502 Y \u2014            \u2502",
+            " \u2502                   \u2194 M \u2014            \u2502",
+            " \u2502 No samples yet                     \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25e2"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:fixture:00:hidden": {
+          "view": "recent",
+          "selected": "fixture:00",
+          "chrome_hidden": true,
+          "source_state": "demo",
+          "rows": [
+            " SHOW  DEMO  Header hidden \u00b7 F2 shows i",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  Fixture Avg off [A] \u00b7 drag \u2194 divider",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 Fixture CPU 0              40.0 \u00b0C \u2502",
+            " \u2502 \u2584                 \u2502 Y 40.0\u00b0C       \u2502",
+            " \u2502                   \u2194 M 40.0\u00b0C       \u2502",
+            " \u2502 Samples \u00b7 Y 40.0 \u00b0C\u201340.0 \u00b0C        \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500Card set 1 of 9 \u00b7 wheel scro\u25e2"
+          ],
+          "hits_within_terminal": true
+        },
+        "cards:fixture:00:hidden": {
+          "view": "cards",
+          "selected": "fixture:00",
+          "chrome_hidden": true,
+          "source_state": "demo",
+          "rows": [
+            " SHOW  DEMO  Header hidden \u00b7 F2 shows i",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 Fixture CPU 0              40.0 \u00b0C \u2502",
+            " \u2502 \u2584                 \u2502 Y 40.0\u00b0C       \u2502",
+            " \u2502                   \u2194 M 40.0\u00b0C       \u2502",
+            " \u2502 Samples \u00b7 Y 40.0 \u00b0C\u201340.0 \u00b0C        \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25e2",
+            "",
+            "",
+            "          Card set 1 of 9 \u00b7 wheel scro"
+          ],
+          "hits_within_terminal": true
+        },
+        "cards:missing:fixture:hidden": {
+          "view": "cards",
+          "selected": "missing:fixture",
+          "chrome_hidden": true,
+          "source_state": "demo",
+          "rows": [
+            " SHOW  DEMO  Header hidden \u00b7 F2 shows i",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 missing:fixture            MISSING \u2502",
+            " \u2502 Waiting for sensor\u2502 Y \u2014            \u2502",
+            " \u2502                   \u2194 M \u2014            \u2502",
+            " \u2502 No samples yet                     \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25e2",
+            "",
+            "",
+            ""
+          ],
+          "hits_within_terminal": true
+        }
+      }
+    },
+    {
+      "source_mode": "replay",
+      "exit_code": 0,
+      "terminal_restored": true,
+      "output_bytes": 4453,
+      "frames": {
+        "cards:fixture:00:full": {
+          "view": "cards",
+          "selected": "fixture:00",
+          "chrome_hidden": false,
+          "source_state": "replay_complete",
+          "rows": [
+            " HIDE  HWiNFOterm  REPLAY \u00b7 ENDED",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " REPLAY_COMPLETE  \u00b7  8 readings  \u00b7  last",
+            " CARDS    [-] 1 col [+] [ + Add card ]",
+            "  N add \u00b7 Enter assign \u00b7 Del remove \u00b7",
+            "  \u203a Fixture CPU 0              43.0 \u00b0C",
+            "  REPLAY 1/9 Samples \u2581\u2583\u2586\u2588\u2581\u2583\u2586\u2588",
+            "  \u2191\u2193 select \u00b7 wheel scrolls",
+            " REPLAY ENDED \u00b7 recorded values \u00b7 watche",
+            " N add   Enter assign   Del remove   Ct"
+          ],
+          "hits_within_terminal": true
+        },
+        "cards:missing:fixture:full": {
+          "view": "cards",
+          "selected": "missing:fixture",
+          "chrome_hidden": false,
+          "source_state": "replay_complete",
+          "rows": [
+            " HIDE  HWiNFOterm  REPLAY \u00b7 ENDED",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " REPLAY_COMPLETE  \u00b7  8 readings  \u00b7  last",
+            " CARDS    [-] 1 col [+] [ + Add card ]",
+            "  N add \u00b7 Enter assign \u00b7 Del remove \u00b7",
+            "  \u203a missing:fixture            MISSING",
+            "  REPLAY 9/9 Samples No history",
+            "  \u2191\u2193 select \u00b7 wheel scrolls",
+            " REPLAY ENDED \u00b7 recorded values \u00b7 watche",
+            " N add   Enter assign   Del remove   Ct"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:fixture:00:full": {
+          "view": "recent",
+          "selected": "fixture:00",
+          "chrome_hidden": false,
+          "source_state": "replay_complete",
+          "rows": [
+            " HIDE  HWiNFOterm  REPLAY \u00b7 ENDED",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " REPLAY_COMPLETE  \u00b7  8 readings  \u00b7  last",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  \u2191\u2193 select \u00b7 Enter history \u00b7 Z axis",
+            "  \u203a Fixture CPU 0              43.0 \u00b0C",
+            "  REPLAY 1/9 Samples \u2581\u2583\u2586\u2588\u2581\u2583\u2586\u2588",
+            " REPLAY ENDED \u00b7 recorded values \u00b7 watche",
+            " \u2190\u2192 group   \u2191\u2193 select metric   [ ] colu"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:missing:fixture:full": {
+          "view": "recent",
+          "selected": "missing:fixture",
+          "chrome_hidden": false,
+          "source_state": "replay_complete",
+          "rows": [
+            " HIDE  HWiNFOterm  REPLAY \u00b7 ENDED",
+            "  D   S   H   N   C   A   T   R   ? [C]",
+            " REPLAY_COMPLETE  \u00b7  8 readings  \u00b7  last",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  \u2191\u2193 select \u00b7 Enter history \u00b7 Z axis",
+            "  \u203a missing:fixture            MISSING",
+            "  REPLAY 9/9 Samples No history",
+            " REPLAY ENDED \u00b7 recorded values \u00b7 watche",
+            " \u2190\u2192 group   \u2191\u2193 select metric   [ ] colu"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:missing:fixture:hidden": {
+          "view": "recent",
+          "selected": "missing:fixture",
+          "chrome_hidden": true,
+          "source_state": "replay_complete",
+          "rows": [
+            " SHOW  REPLAY ENDED  Header hidden \u00b7 F2",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  missing Avg off [A] \u00b7 drag \u2194 divider",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 missing:fixture            MISSING \u2502",
+            " \u2502 Waiting for sensor\u2502 Y \u2014            \u2502",
+            " \u2502                   \u2194 M \u2014            \u2502",
+            " \u2502 REPLAY \u00b7 No samples yet            \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25e2"
+          ],
+          "hits_within_terminal": true
+        },
+        "recent:fixture:00:hidden": {
+          "view": "recent",
+          "selected": "fixture:00",
+          "chrome_hidden": true,
+          "source_state": "replay_complete",
+          "rows": [
+            " SHOW  REPLAY ENDED  Header hidden \u00b7 F2",
+            " RECENT HISTORY          [-] 1 col [+]",
+            "  [<] Group: Cooling  \u00b7 [>] [G groups]",
+            "  Fixture Avg off [A] \u00b7 drag \u2194 divider",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 Fixture CPU 0              43.0 \u00b0C \u2502",
+            " \u2502 \u2581\u2583\u2585\u2588\u2581\u2583\u2585\u2588          \u2502 Y 43.0\u00b0C       \u2502",
+            " \u2502                   \u2194 M 43.0\u00b0C       \u2502",
+            " \u2502 REPLAY \u00b7 Samples \u00b7 Y 40.0 \u00b0C\u201343.0  \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500Card set 1 of 9 \u00b7 wheel scro\u25e2"
+          ],
+          "hits_within_terminal": true
+        },
+        "cards:fixture:00:hidden": {
+          "view": "cards",
+          "selected": "fixture:00",
+          "chrome_hidden": true,
+          "source_state": "replay_complete",
+          "rows": [
+            " SHOW  REPLAY ENDED  Header hidden \u00b7 F2",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 Fixture CPU 0              43.0 \u00b0C \u2502",
+            " \u2502 \u2581\u2583\u2585\u2588\u2581\u2583\u2585\u2588          \u2502 Y 43.0\u00b0C       \u2502",
+            " \u2502                   \u2194 M 43.0\u00b0C       \u2502",
+            " \u2502 REPLAY \u00b7 Samples \u00b7 Y 40.0 \u00b0C\u201343.0  \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25e2",
+            "",
+            "",
+            "          Card set 1 of 9 \u00b7 wheel scro"
+          ],
+          "hits_within_terminal": true
+        },
+        "cards:missing:fixture:hidden": {
+          "view": "cards",
+          "selected": "missing:fixture",
+          "chrome_hidden": true,
+          "source_state": "replay_complete",
+          "rows": [
+            " SHOW  REPLAY ENDED  Header hidden \u00b7 F2",
+            " \u250c\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510",
+            " \u2502 missing:fixture            MISSING \u2502",
+            " \u2502 Waiting for sensor\u2502 Y \u2014            \u2502",
+            " \u2502                   \u2194 M \u2014            \u2502",
+            " \u2502 REPLAY \u00b7 No samples yet            \u2502",
+            " \u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u25e2",
+            "",
+            "",
+            ""
+          ],
+          "hits_within_terminal": true
+        }
+      }
+    }
+  ],
+  "failures": [],
+  "result": "pass"
+}
