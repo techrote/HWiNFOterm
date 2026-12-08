@@ -1,0 +1,69 @@
+{
+  "actions": 15,
+  "alternate_screen_entered": true,
+  "alternate_screen_exited": true,
+  "colour": "256",
+  "elapsed_seconds": 30.254011463000005,
+  "exit_code": 0,
+  "failures": [],
+  "harness_sha256": "05bd758ade4d643545e2011500762714c163edd9e591067f451ccd591afee55d",
+  "live_hwinfo_qualified": false,
+  "module_sha256": {
+    "src/hwinfo_term/__init__.py": "45adf23c0d6c5d195d53a3b69090ab638d28aa66a9ca144daff6deeae0c59c46",
+    "src/hwinfo_term/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
+    "src/hwinfo_term/analytics.py": "a52b8b516f6e7b05e786176d47e86af0fddb5a7fb1eca79ff565a0b79d08ba16",
+    "src/hwinfo_term/cli.py": "7b2cdb17ed2f7563516c498e38c2ae733fec76afdf05ec73f7eb4600e1fc8e2a",
+    "src/hwinfo_term/config.py": "e9aa104a16f5475728c305c629f95ad8c974bb3fb4983647913c40bf3e80b738",
+    "src/hwinfo_term/diagnostics.py": "2c12b04b0dccacc22679ddf9bcede20110984dfc3b4f0237d678040e225ff403",
+    "src/hwinfo_term/history.py": "ed75a8ce90ca0566a8a2d9f733078f87bdab3c59dd25ff6750338074951565cc",
+    "src/hwinfo_term/hwinfo.py": "46c50fb0282a060321ebc1050104242bcb8f892c8d11ad0e0e335e573302460b",
+    "src/hwinfo_term/model.py": "d7581ae14cbddc0ea2a3b5dd3c9758624c9f3a5d2e5562acd6fd31294c84fd77",
+    "src/hwinfo_term/queries.py": "9e97440fa3a786f3f6f9b398bfd21f53254d003174cf43d797e83411ea615d40",
+    "src/hwinfo_term/session_stats.py": "4190a1dda431c20172fed22020c5b5228190d942919e10623719295163d9f809",
+    "src/hwinfo_term/sessions.py": "fcefd9671d3c28632e012eac728f82234885797c76aa0407a09121687bd8d2b1",
+    "src/hwinfo_term/terminal.py": "0d6f09fe3583729b71c678abba68be30db641963d509a979cee843a88f497f85",
+    "src/hwinfo_term/theme.py": "78b0a0f3891931fca73e4318eae6287a9b9303496ea80a338d1b0e7353ebdc4c",
+    "src/hwinfo_term/tui.py": "3eb4fb94db56545709ec9b04128a7c1e4537dafbf7b6dd0ea067a95c919dfc22",
+    "src/hwinfo_term/windows_input.py": "2deb928e921a684248a70c36c82c81ec717f28e7c395f2856ec8797e149090fd"
+  },
+  "output_bytes": 283783,
+  "peak_fds": 3,
+  "peak_rss_kib": 50316,
+  "platform": "linux",
+  "python": "3.11.18",
+  "requested_seconds": 30.0,
+  "resizes": 2,
+  "resource_samples": [
+    {
+      "cpu_seconds": 1.26,
+      "elapsed_seconds": 10.026162515000003,
+      "fds": 3,
+      "rss_kib": 45300
+    },
+    {
+      "cpu_seconds": 1.85,
+      "elapsed_seconds": 20.119509376000003,
+      "fds": 3,
+      "rss_kib": 50316
+    }
+  ],
+  "result": "pass",
+  "sensors": 1000,
+  "source_commit": "1bfdecb5da50b4a3f14d787965d8786aacd34419",
+  "source_dirty": false,
+  "source_tree": "714548b769a742bf2af290f2ddfff3511a1c55c0",
+  "synthetic": true,
+  "telemetry": {
+    "elapsed_seconds": 25.276076890000006,
+    "history_budget": 250000,
+    "history_samples": 100000,
+    "interruptions": 0,
+    "polls": 100,
+    "records": 1064,
+    "retired_budget": 1024,
+    "retired_records": 64,
+    "samples": 100,
+    "threads": 3
+  },
+  "terminal_restored": true
+}

@@ -107,8 +107,16 @@ def _positive_int(value: str) -> int:
     return number
 
 
+class _TerminalArgumentParser(argparse.ArgumentParser):
+    def _print_message(self, message, file=None):
+        # argparse writes help, usage and errors directly; use the same
+        # encoding fallback as snapshots when a Windows pipe uses an OEM page.
+        if message:
+            _print(message, file=sys.stderr if file is None else file, end="")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _TerminalArgumentParser(
         prog="hwinfo-term",
         description="A Windows Terminal dashboard for HWiNFO shared-memory sensors.",
     )

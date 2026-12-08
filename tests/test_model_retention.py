@@ -103,6 +103,136 @@ class ClockSafetyTests(unittest.TestCase):
                     self.assertEqual(store.status.sample_count, 0)
 
 
+class HistoryDisabledTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = 0.0
+        self.wall = 1000.0
+        self.store = TelemetryStore(
+            max_history_samples=0, max_retired_records=0,
+            monotonic_clock=lambda: self.clock, wall_clock=lambda: self.wall,
+        )
+
+    def advance(self, seconds):
+        self.clock += seconds
+        self.wall += seconds
+
+    def test_disabled_history_preserves_current_values_freshness_and_error_recovery(self):
+        snap = frame(1, reading())
+        self.assertTrue(self.store.ingest(snap))
+        self.advance(1)
+        self.assertFalse(self.store.ingest(snap))
+        self.assertEqual(self.store.source_age(), 1)
+        self.store.source_error("temporary source loss")
+        rows, status = self.store.snapshot()
+        self.assertEqual(self.store.quality(rows["cpu:1"]), "unavailable")
+        self.assertEqual(status.sample_count, 1)
+        self.advance(1)
+        self.assertFalse(self.store.ingest(snap))
+        rows, status = self.store.snapshot()
+        self.assertEqual(status.state, "connected")
+        self.assertEqual(rows["cpu:1"].value, 70)
+        self.assertEqual(rows["cpu:1"].observed_at, 1000)
+        self.advance(4)
+        self.assertEqual(self.store.snapshot()[1].state, "stale")
+        self.assertEqual(self.store.status.interruption_count, 2)
+        self.assertTrue(self.store.ingest(frame(2, reading(value=75))))
+        rows, status = self.store.snapshot()
+        self.assertEqual(status.state, "connected")
+        self.assertEqual(status.sample_count, 2)
+        self.assertEqual(rows["cpu:1"].value, 75)
+        self.assertEqual(self.store.source_age(), 0)
+        self.assertEqual(self.store.history_sample_limit, 0)
+        self.assertEqual(self.store.history_sample_count, 0)
+        self.assertEqual(self.store.history_for("cpu:1"), [])
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [])
+        self.assertEqual(self.store.history_segments_for("cpu:1"), [])
+
+    def test_no_retired_cache_keeps_only_present_metadata_through_catalogue_churn(self):
+        for sequence in range(20):
+            self.store.ingest(frame(sequence, reading(sequence, label=f"Current {sequence}")))
+            self.advance(1)
+            self.assertEqual(set(self.store.snapshot()[0]), {f"cpu:{sequence}"})
+            self.assertEqual(self.store.retired_record_count, 0)
+            self.assertEqual(self.store.history_sample_count, 0)
+        self.store.ingest(frame(21))
+        self.assertEqual(self.store.snapshot()[0], {})
+
+    def test_clock_corrections_missing_values_and_settings_remain_safe_without_buffers(self):
+        self.store.ingest(frame(1, reading()))
+        self.clock = 1
+        self.wall = 500
+        self.store.ingest(frame(2, reading(value=None, label="Changed", unit="V", kind="voltage")))
+        rows, status = self.store.snapshot()
+        self.assertEqual(status.clock_reset_count, 1)
+        self.assertEqual(rows["cpu:1"].reading.label, "Changed")
+        self.assertEqual(self.store.quality(rows["cpu:1"]), "missing")
+        self.store.set_limits(30, 1)
+        self.assertEqual(self.store.history_sample_count, 0)
+
+    def test_observer_failure_does_not_change_history_disabled_source_truth(self):
+        self.store.ingest(frame(1, reading()))
+        def broken_observer():
+            raise RuntimeError("observer failure")
+        self.store.notify_update(broken_observer)
+        self.assertEqual(self.store.snapshot()[1].state, "connected")
+        self.assertIn("RuntimeError", self.store.status.notification_error)
+        self.store.notify_update(lambda: self.store.snapshot())
+        self.assertIsNone(self.store.status.notification_error)
+
+    def test_replay_completion_preserves_stale_quality_without_chart_history(self):
+        self.store.set_source_mode("replay")
+        self.store.ingest(frame(1, reading()), recorded_fresh=True)
+        self.advance(6)
+        self.store.complete_replay()
+        self.advance(100)
+        self.assertEqual(self.store.source_age(), 6)
+        rows, _ = self.store.snapshot()
+        self.assertEqual(self.store.quality(rows["cpu:1"]), "stale")
+        self.assertEqual(self.store.history_sample_count, 0)
+
+    def test_status_only_read_returns_an_independent_copy_without_copying_sensor_records(self):
+        self.store.ingest(frame(1, reading()))
+        with patch("hwinfo_term.model.SensorRecord", side_effect=AssertionError("catalogue copy was requested")):
+            status = self.store.source_status()
+        self.assertEqual(status.state, "connected")
+        self.assertEqual(status.sample_count, 1)
+        status.state = "caller edited"
+        status.notification_error = "caller edited"
+        self.assertEqual(self.store.source_status().state, "connected")
+        self.assertIsNone(self.store.source_status().notification_error)
+
+    def test_status_only_read_refreshes_staleness_and_expires_removed_records(self):
+        store = TelemetryStore(history_seconds=30, monotonic_clock=lambda: self.clock, wall_clock=lambda: self.wall)
+        store.ingest(frame(1, reading(1), reading(2)))
+        self.advance(1)
+        store.ingest(frame(2, reading(1)))
+        self.advance(5)
+        status = store.source_status()
+        self.assertEqual(status.state, "stale")
+        self.assertEqual(status.interruption_count, 1)
+        self.assertEqual(status, store.snapshot()[1])
+        self.advance(30)
+        self.assertEqual(store.source_status().state, "stale")
+        self.assertEqual(store.retired_record_count, 0)
+        self.assertEqual(store.history_sample_count, 0)
+        self.assertEqual(set(store.records), {"cpu:1"})
+
+    def test_status_only_read_keeps_final_replay_quality_and_observer_diagnostic(self):
+        self.store.set_source_mode("replay")
+        self.store.ingest(frame(1, reading()), recorded_fresh=True)
+        self.store.source_error("recorded offline")
+        def broken_observer():
+            raise RuntimeError("observer failure")
+        self.store.notify_update(broken_observer)
+        self.store.complete_replay()
+        self.advance(100)
+        status = self.store.source_status()
+        self.assertEqual(status.state, "replay_complete")
+        self.assertIn("recorded offline", status.message)
+        self.assertIn("RuntimeError", status.notification_error)
+        self.assertEqual(status, self.store.snapshot()[1])
+
+
 class HistoryRetentionTests(unittest.TestCase):
     def test_default_resource_bounds_are_explicit(self):
         store = TelemetryStore()
@@ -322,6 +452,60 @@ class HistoryContinuityTests(unittest.TestCase):
 
 
 class SourceProvenanceTests(unittest.TestCase):
+    def test_reader_selects_live_mode_before_accepting_any_samples(self):
+        store = TelemetryStore(source_mode="demo")
+        reader = ReaderThread(store, interval=0.25)
+        self.assertEqual(store.source_mode, "live")
+        self.assertEqual(store.status.state, "connecting")
+        self.assertFalse(reader.thread.is_alive())
+
+    def test_reader_rejects_populated_demo_or_replay_stores(self):
+        for mode in ("demo", "replay"):
+            with self.subTest(mode=mode):
+                store = TelemetryStore(source_mode=mode)
+                store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
+                with self.assertRaises(ValueError):
+                    ReaderThread(store, interval=0.25)
+                self.assertEqual(store.source_mode, mode)
+
+    def test_attached_replay_clock_prevents_switching_an_empty_store(self):
+        store = TelemetryStore(source_mode="replay")
+        store.set_replay_clock(lambda: 0, lambda: 1000)
+        store.set_source_mode("replay")  # Same-mode selection is idempotent.
+        self.assertEqual(store.observation_time(), 1000)
+        for mode in ("live", "demo"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "replay timeline"):
+                store.set_source_mode(mode)
+        with self.assertRaisesRegex(ValueError, "replay timeline"):
+            ReaderThread(store, interval=0.25)
+        self.assertEqual(store.records, {})
+        self.assertEqual(store.source_mode, "replay")
+
+    def test_constructor_replay_clock_also_prevents_source_changes(self):
+        store = TelemetryStore(source_mode="replay", monotonic_clock=lambda: 0, wall_clock=lambda: 1000)
+        with self.assertRaisesRegex(ValueError, "replay timeline"):
+            store.set_source_mode("live")
+        self.assertEqual(store.source_mode, "replay")
+
+    def test_empty_completed_replay_cannot_change_source_mode(self):
+        store = TelemetryStore(source_mode="replay")
+        store.complete_replay()
+        store.set_source_mode("replay")
+        self.assertEqual(store.status.state, "replay_complete")
+        for mode in ("live", "demo"):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "replay timeline"):
+                store.set_source_mode(mode)
+        self.assertEqual(store.source_mode, "replay")
+        self.assertEqual(store.status.sample_count, 0)
+
+    def test_invalid_poller_interval_does_not_change_an_empty_store_provenance(self):
+        for source_mode, cls in (("live", DemoThread), ("demo", ReaderThread)):
+            with self.subTest(poller=cls.__name__):
+                store = TelemetryStore(source_mode=source_mode)
+                with self.assertRaisesRegex(ValueError, "finite"):
+                    cls(store, interval=float("nan"))
+                self.assertEqual(store.source_mode, source_mode)
+
     def test_demo_stays_demo_through_ingest_failure_and_recovery(self):
         store = TelemetryStore(source_mode="demo")
         store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)

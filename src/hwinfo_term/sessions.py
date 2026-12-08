@@ -11,8 +11,11 @@ import csv
 import datetime as dt
 import json
 import math
+import os
+import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator, TextIO
@@ -371,7 +374,10 @@ def capture_session(
         raise SessionError("recording duration must be positive and finite")
     if samples is not None and (type(samples) is not int or samples < 1):
         raise SessionError("sample count must be a positive integer")
-    store = TelemetryStore(stale_after=stale_after)
+    # Recording streams observations to disk and only needs current source
+    # freshness. Retaining an unused chart window would grow memory with the
+    # full catalog during an otherwise streaming headless capture.
+    store = TelemetryStore(stale_after=stale_after, max_history_samples=0, max_retired_records=0)
     result = CaptureResult()
     recovery = ReadRecoveryGuard()
     started = time.monotonic()
@@ -391,7 +397,7 @@ def capture_session(
                 else:
                     observed_at = time.time()
                     fresh = store.ingest(snapshot, observed_at=observed_at)
-                    _, status = store.snapshot()
+                    status = store.source_status()
                     state = "demo" if provider == "simulated-demo" and status.state == "connected" else status.state
                     writer.snapshot(select_snapshot(snapshot, query, keys), time.monotonic() - started, observed_at, state, fresh)
                     result.snapshots += 1
@@ -515,16 +521,48 @@ def _iso_timestamp(timestamp: float) -> str:
         raise SessionError("observation timestamp cannot be represented as a UTC date") from exc
 
 
+@contextmanager
+def _new_csv_file(destination: Path) -> Iterator[TextIO]:
+    """Publish a complete CSV without replacing any existing destination.
+
+    A same-directory temporary file keeps failed reads, interrupted exports and
+    full disks from leaving an apparently finished CSV. Publication uses the
+    platform's exclusive operation, including when another process creates the
+    requested destination while the export is being written.
+    """
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(f"CSV destination already exists: {destination}")
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8-sig", newline="", dir=destination.parent,
+                                         prefix=".hwinfo-export-", suffix=".csv.tmp", delete=False) as output:
+            temporary = Path(output.name)
+            yield output
+            output.flush()
+            os.fsync(output.fileno())
+        if os.name == "nt":
+            # Windows rename always rejects an existing destination. POSIX
+            # rename would replace it, so use an exclusive hard link there.
+            # https://docs.python.org/3/library/os.html#os.rename
+            os.rename(temporary, destination)
+        else:
+            os.link(temporary, destination)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def export_csv(source: Path, destination: Path, *, query: str = "", keys: tuple[str, ...] = ()) -> int:
     """Convert observations and explicit outage rows to long-form UTF-8 CSV.
 
-    Validate before creating output, and never replace an existing file. Header
-    and rows use stable columns, so different sensor sets need no schema changes.
+    Validate before publication and never replace an existing file. Failed or
+    interrupted conversions leave no partial CSV at the requested destination.
+    Header and rows use stable columns across different sensor catalogs.
     """
     inspect_session(source)
-    destination.parent.mkdir(parents=True, exist_ok=True)
     rows_written = 0
-    with SessionReader(source) as reader, destination.open("x", encoding="utf-8-sig", newline="") as output:
+    with SessionReader(source) as reader, _new_csv_file(destination) as output:
         writer = csv.writer(output)
         writer.writerow(("elapsed_seconds", "observed_at_utc", "provider", "source_state", "fresh", "key", "sensor", "label", "unit", "kind", "value", "minimum", "maximum", "average", "error"))
         for event in reader:

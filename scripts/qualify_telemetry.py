@@ -4,6 +4,7 @@
 Examples (run from the repository root):
   python scripts/qualify_telemetry.py --phase parser --mutations 20000
   python scripts/qualify_telemetry.py --phase concurrency --iterations 2000
+  python scripts/qualify_telemetry.py --phase churn --churn-rounds 100
   python scripts/qualify_telemetry.py --phase benchmark --baseline-ref b6b4ffc
   python scripts/qualify_telemetry.py --phase memory --baseline-ref b6b4ffc
 
@@ -239,6 +240,101 @@ def concurrent_campaign(seed: int, iterations: int) -> dict[str, Any]:
             "elapsed_seconds": round(time.perf_counter() - started, 3)}
 
 
+def churn_campaign(counts: list[int], rounds: int, history_budget: int = model.DEFAULT_MAX_HISTORY_SAMPLES,
+                   retired_limit: int = model.DEFAULT_MAX_RETIRED_RECORDS) -> dict[str, Any]:
+    """Fill bounded history, churn full catalogues, expire them, then recover."""
+    results = []
+    started = time.perf_counter()
+    for count in counts:
+        fixture = sample_readings(count * 3)
+        keys = list(fixture)
+        clock = [0.0]
+        wall = [1_700_000_000.0]
+        gc.collect()
+        tracemalloc.start()
+        store = model.TelemetryStore(history_seconds=900, max_history_samples=history_budget,
+                                     max_retired_records=retired_limit,
+                                     monotonic_clock=lambda: clock[0], wall_clock=lambda: wall[0])
+        sequence = 0
+        max_records = max_retired = max_samples = 0
+
+        def ingest(readings, elapsed=0.25):
+            nonlocal sequence, max_records, max_retired, max_samples
+            sequence += 1
+            clock[0] += elapsed
+            wall[0] += elapsed
+            assert store.ingest(hwinfo.Snapshot(sequence, readings))
+            assert store.status.sample_count == sequence
+            assert store.status.state == "connected"
+            assert len(store.records) <= len(readings) + retired_limit
+            assert store.retired_record_count <= retired_limit
+            assert store.history_sample_count <= history_budget
+            assert all(store.records[key].reading == reading and store.records[key].value == reading.value
+                       for key, reading in readings.items())
+            assert all(record.value is None for key, record in store.records.items() if key not in readings)
+            assert all(len(record.history) <= store.history_sample_limit for record in store.records.values())
+            max_records = max(max_records, len(store.records))
+            max_retired = max(max_retired, store.retired_record_count)
+            max_samples = max(max_samples, store.history_sample_count)
+
+        current = {key: fixture[key] for key in keys[:count]}
+        fill = max(1, min(model.MAX_HISTORY_PER_SENSOR, history_budget // count))
+        for _ in range(fill):
+            ingest(current)
+        filled_samples = store.history_sample_count
+        assert filled_samples == count * min(model.MAX_HISTORY_PER_SENSOR, history_budget // count)
+        filled_current, filled_peak = tracemalloc.get_traced_memory()
+        for step in range(rounds):
+            # Move half a catalogue each round; old identities must retire and
+            # eventually be evicted even when finite numeric history remains.
+            offset = (step * max(1, count // 2)) % len(keys)
+            selected = [keys[(offset + index) % len(keys)] for index in range(count)]
+            current = {key: replace(fixture[key], value=None if (index + step) % 17 == 0 else float(step % 100))
+                       for index, key in enumerate(selected)}
+            if step % 13 == 0:
+                store.source_error("Synthetic catalogue replacement")
+                assert store.source_status().state == "unavailable"
+            if step == rounds // 2:
+                wall[0] -= 3600
+            if step % 11 == 0:
+                store.set_limits(30 if step % 22 == 0 else 900, 5)
+            ingest(current, 6.0 if step % 19 == 0 else 0.25)
+            if step % 10 == 0:
+                check_store_invariants(store)
+                rows, status = store.snapshot()
+                assert status.sample_count == sequence
+                assert all(rows[key].value == current[key].value for key in current)
+                del rows
+        # Stalling the last catalogue must expire chart data and old metadata
+        # without replacing current values with invented observations.
+        store.set_limits(30, 5)
+        clock[0] += 31
+        wall[0] += 31
+        assert store.source_status().state == "stale"
+        assert store.history_sample_count == 0
+        assert store.retired_record_count == 0
+        assert set(store.records) == set(current)
+        ingest(current)
+        check_store_invariants(store)
+        assert store.status.clock_reset_count == 1
+        retained, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        results.append({
+            "readings": count, "identity_pool": len(fixture), "fill_observations": fill,
+            "churn_observations": rounds, "accepted_observations": sequence,
+            "filled_samples": filled_samples, "maximum_retained_samples": max_samples,
+            "maximum_records": max_records, "maximum_retired_records": max_retired,
+            "final_retained_samples": store.history_sample_count, "final_retired_records": store.retired_record_count,
+            "filled_traced_bytes": filled_current, "filled_peak_traced_bytes": filled_peak,
+            "final_traced_bytes": retained, "peak_traced_bytes": peak,
+            "clock_resets": store.status.clock_reset_count, "interruptions": store.status.interruption_count,
+        })
+        del store, current, fixture
+    return {"result": "pass", "history_budget": history_budget, "retired_limit": retired_limit, "rows": results,
+            "measurement": "bounded synthetic catalogue replacement; tracemalloc includes store and generated update objects, but excludes prebuilt fixture readings; not RSS or an unbounded leak proof",
+            "elapsed_seconds": round(time.perf_counter() - started, 3)}
+
+
 def load_baseline(ref: str, module: str):
     source = subprocess.run(["git", "show", f"{ref}:src/hwinfo_term/{module}.py"], cwd=ROOT,
                             check=True, capture_output=True, text=True).stdout
@@ -344,7 +440,7 @@ def positive(value: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--phase", choices=("all", "parser", "concurrency", "benchmark", "memory"), default="all")
+    parser.add_argument("--phase", choices=("all", "parser", "concurrency", "churn", "benchmark", "memory"), default="all")
     parser.add_argument("--seed", type=int, default=20261208)
     parser.add_argument("--mutations", type=positive, default=20_000)
     parser.add_argument("--iterations", type=positive, default=2000)
@@ -353,25 +449,30 @@ def main() -> int:
     parser.add_argument("--repeats", type=positive, default=3)
     parser.add_argument("--memory-readings", type=positive, default=1000)
     parser.add_argument("--memory-samples", type=positive, default=1900)
+    parser.add_argument("--churn-rounds", type=positive, default=100)
     parser.add_argument("--history-budget", type=int, default=model.DEFAULT_MAX_HISTORY_SAMPLES,
-                        help="candidate history sample budget for resource experiments (default: 250000)")
+                        help="candidate history sample budget for resource experiments; 0 disables charts (default: 250000)")
     parser.add_argument("--baseline-ref", help="trusted local Git revision to compare; e.g. b6b4ffc")
     parser.add_argument("--output", type=Path, help="also write the JSON report to this path")
     args = parser.parse_args()
-    if not 1 <= args.history_budget <= 2_000_000:
-        parser.error("history experiments are limited to 1–2000000 retained samples")
+    if not 0 <= args.history_budget <= 2_000_000:
+        parser.error("history experiments are limited to 0–2000000 retained samples")
     if max(args.counts + [args.memory_readings]) > 100_000:
         parser.error("catalogues are limited to 100000 readings")
     if args.memory_readings * args.memory_samples > 5_000_000:
         parser.error("a memory campaign is limited to 5000000 input readings")
     if sum(args.counts) * (args.samples + 5) * args.repeats > 20_000_000:
         parser.error("a benchmark is limited to 20000000 input readings")
+    if sum(count * (max(1, min(model.MAX_HISTORY_PER_SENSOR, args.history_budget // count)) + args.churn_rounds + 1)
+           for count in args.counts) > 5_000_000:
+        parser.error("a churn campaign is limited to 5000000 input readings")
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout.strip())
     report = {"schema_version": 1, "source_commit": commit, "worktree_dirty": dirty, "python": platform.python_version(), "platform": platform.platform(), "phases": {}}
     actions = {
         "parser": lambda: parser_campaign(args.seed, args.mutations, args.baseline_ref),
         "concurrency": lambda: concurrent_campaign(args.seed, args.iterations),
+        "churn": lambda: churn_campaign(args.counts, args.churn_rounds, args.history_budget),
         "benchmark": lambda: benchmark(args.counts, args.samples, args.repeats, args.baseline_ref, args.history_budget),
         "memory": lambda: memory_campaign(args.memory_readings, args.memory_samples, args.baseline_ref, args.history_budget),
     }

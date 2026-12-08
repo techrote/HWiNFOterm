@@ -36,6 +36,8 @@ Diagnostics read settings and the selected source without writing configuration.
 
 An invalid configuration can produce a recovery warning if a usable backup is available. A source error includes a next step, such as starting HWiNFO's Sensors window. `--doctor` exits with code `2` when an error remains and `0` when its checks have no error; informational or recovery warnings remain in the report.
 
+If a publisher terminates while updating shared memory, an abandoned mutex can leave a partially updated buffer. HWiNFOterm reports that condition instead of accepting potentially mixed readings. During a live run or recording, recovery requires a different provider poll token before the buffer is trusted again; a retry alone does not turn the interrupted copy into fresh data.
+
 ## Find the readings you want
 
 Press `2` for Sensors or focus the dashboard's sensor tile. `/` edits the search. Search terms are case-insensitive and combined with AND. Quoted phrases preserve spaces, and a leading `-` excludes a term.
@@ -86,6 +88,8 @@ Keyboard selection follows off-screen cards. Moving a card preserves the relativ
 
 `F2` hides or reveals the title, tabs, source row and footer. Current values continue to identify stale, unavailable or missing readings when the header is hidden. `Ctrl+P` opens the searchable command palette; `?` opens help.
 
+Bracketed clipboard paste inserts text into the active search or editable field without interpreting its embedded characters as dashboard shortcuts. Outside an editable field it is ignored. An oversized paste is rejected as a whole. Theme and palette lists support `Home`, `End` and wheel navigation; the Recent group manager also supports `PageUp` and `PageDown`, including in compact terminals.
+
 Help and Source pages wrap to the terminal width and scroll with arrows, `PageUp` / `PageDown`, `Home` / `End` or the wheel, including in a 40×10 terminal.
 
 ### Read history in samples or elapsed time
@@ -127,6 +131,12 @@ These are examples for demonstrating the controls, not recommended hardware limi
 Within the watch form, `D` switches direction, `Tab` / `Shift+Tab` moves between fields, `Ctrl+A` clears the active field, and `Ctrl+S` saves. On Alerts (`4`), `Enter` edits the selected watch, `Space` pauses or resumes it, and `X` removes it.
 
 Pending duration requires fresh, continuous trigger evidence. A below-trigger sample, missed observation, stale reading, unavailable source or clock interruption restarts the pending timer. Once active, a watch remains active until fresh evidence reaches its rearm threshold. Pausing does not fabricate a clear event. If a reading's unit or kind changes, evaluation is blocked until you review the watch by editing it; this avoids applying an old Celsius threshold to a newly reported unit.
+
+### Review the event that triggered a watch
+
+On Alerts, `Tab` or a pointer click switches focus between Watches and Events. The Events list has its own selection and scroll position; use arrows, `Home`, `End`, `PageUp`, `PageDown` or the wheel to browse it. `Enter` or a click opens a scrollable event detail panel, including in a 40×10 terminal. Within that panel, `Enter` or `H` opens the reading's retained history, and `Escape` closes the detail.
+
+New events preserve the observed value, unit, watch direction, trigger/rearm thresholds, continuous duration and live/demo source context from when the event occurred. Later watch edits therefore do not relabel old events or change their thresholds. Older saved events remain readable; details that were never recorded are left absent instead of being reconstructed from today's watch settings. The latest 256 watch events are retained locally, separately from JSONL session recordings.
 
 ## Capture a monitoring session
 
@@ -173,6 +183,8 @@ Session files grow with every observation. Select the needed readings and a suit
 
 Replay speed accepts `0.1` through `100`; the default is `1`. It changes playback pacing while history, source age and rolling averages use the recording's elapsed timeline. Playback remains explicitly historical, and the final retained chart window stays available when the recording ends. The final source state is preserved: a cached successful reading does not erase an outage later in the recording. A one-shot replay includes `historical`, `recording_complete`, `source_state` and any final `source_error` alongside the last successful snapshot.
 
+Press `F4` in any view to pause or resume replay. Pausing freezes the recorded cursor, chart time and source ages while you inspect the workspace. On Source (`6`), the `[-]` and `[+]` buttons change playback speed, and **Restart** returns to the beginning with a fresh recorded-data store while keeping the current layout and assignments. The command palette exposes the same actions. The display identifies **PAUSED** and **ENDED** even with the header hidden; a completed replay needs Restart to play again. Watches remain disabled throughout replay.
+
 The summary includes one statistics row per stable key, unit and reading kind. Each row reports observed minimum and maximum, fresh sample count, missing sample count, sample mean, time-weighted mean, covered seconds and coverage fraction. It also retains the first/last observation times and last observed value. Unit or kind changes produce separate rows, so unlike units are not averaged together.
 
 The **sample mean** weights each fresh observation equally. The **time-weighted mean** holds each fresh valid value until the next observation, source interruption or stale deadline, and averages only covered intervals. For example, 10 held for one second followed by 30 held for three seconds gives a time-weighted mean of 25 and a sample mean of 20. Missing values, outages and recovery without a fresh observation do not extend coverage. Observed extrema are calculated from this recording, independently of HWiNFO's supplied minimum/maximum fields.
@@ -181,7 +193,7 @@ Coverage is measured against the complete recording duration. A reading which ap
 
 CSV is long-form: each row is one reading at one observation. Its columns identify elapsed seconds, the UTC observation time, provider, source state, freshness, stable key, sensor, label, unit, kind, current value, minimum, maximum, average and error. Outages have their own rows. Unicode labels are retained in UTF-8 with a byte-order mark for spreadsheet compatibility; text which could be treated as a spreadsheet formula is escaped. Unavailable numeric values stay blank.
 
-CSV export also refuses to overwrite an existing file. It validates the recording before opening the destination. Use `--filter` or repeated `--sensor` to narrow the exported readings. Outage rows remain visible so filtered data still carries its source interruptions.
+CSV export also refuses to overwrite an existing file. It validates the recording and publishes the destination only after the whole CSV has been written. A failed or interrupted conversion leaves no partial CSV at that path, and a file created there by another process during the export is preserved. Use `--filter` or repeated `--sensor` to narrow the exported readings. Outage rows remain visible so filtered data still carries its source interruptions.
 
 ## Understand chart retention and source quality
 

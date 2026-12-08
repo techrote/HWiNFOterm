@@ -4,6 +4,9 @@ import copy
 import io
 import itertools
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -12,6 +15,9 @@ from unittest.mock import patch
 
 from hwinfo_term.cli import main
 from hwinfo_term.sessions import SessionError, inspect_session
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def recorded_fixture():
@@ -84,6 +90,35 @@ class AdversarialSessionTests(unittest.TestCase):
                     main(arguments)
                 self.assertEqual(raised.exception.code, 2)
                 read.assert_not_called()
+
+    def test_actual_cli_help_and_unicode_json_survive_legacy_redirected_encodings(self):
+        # Do not use -I here: it intentionally disables PYTHONIOENCODING. The
+        # source bootstrap still selects this checkout explicitly, and -B
+        # avoids writing bytecode during the external-process witness.
+        command = [sys.executable, "-B", str(ROOT / "hwinfo-term.py")]
+        with tempfile.TemporaryDirectory(prefix="hwinfo encoding ") as directory:
+            root = Path(directory)
+            recording = root / "unicode.jsonl"
+            recording.write_text("".join(json.dumps(row, ensure_ascii=True) + "\n" for row in recorded_fixture()), encoding="ascii")
+            for encoding in ("ascii", "cp850", "cp932"):
+                with self.subTest(encoding=encoding):
+                    environment = dict(os.environ, PYTHONIOENCODING=encoding + ":strict")
+                    help_result = subprocess.run([*command, "--help"], cwd=root, env=environment, capture_output=True, timeout=20)
+                    self.assertEqual(help_result.returncode, 0, help_result.stderr)
+                    self.assertFalse(help_result.stderr)
+                    self.assertIn("--replay", help_result.stdout.decode(encoding))
+                    self.assertIn("--record", help_result.stdout.decode(encoding))
+                    invalid = subprocess.run([*command, "--color", "unknown 温度🔥"], cwd=root, env=environment, capture_output=True, timeout=20)
+                    self.assertEqual(invalid.returncode, 2, invalid.stderr)
+                    self.assertNotIn(b"Traceback", invalid.stderr)
+                    self.assertIn("invalid choice", invalid.stderr.decode(encoding))
+                    snapshot = subprocess.run([*command, "--replay", str(recording), "--once", "--json"], cwd=root, env=environment, capture_output=True, timeout=20)
+                    self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
+                    self.assertTrue(snapshot.stdout.isascii())
+                    document = json.loads(snapshot.stdout)
+                    self.assertEqual(document["readings"][0]["sensor"], "CPU 温度")
+                    self.assertEqual(document["readings"][0]["unit"], "°C")
+                    self.assertTrue(document["historical"])
 
 
 if __name__ == "__main__":

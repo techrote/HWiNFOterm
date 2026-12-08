@@ -64,6 +64,14 @@ class SourceStatus:
 
 
 class TelemetryStore:
+    """Current source state with optional bounded numeric history.
+
+    ``max_history_samples=0`` disables chart buffering for headless consumers.
+    Freshness, current metadata, observation clocks and interruption accounting
+    still behave identically. ``max_retired_records=0`` can also discard removed
+    metadata immediately when there are no pinned charts to preserve.
+    """
+
     def __init__(
         self,
         history_seconds: int = 900,
@@ -85,7 +93,7 @@ class TelemetryStore:
         self.records: dict[str, SensorRecord] = {}
         self.history_seconds = min(86_400, max(30, int(history_seconds)))
         self.stale_after = min(120.0, max(1.0, _finite_number(stale_after, "stale interval")))
-        self.max_history_samples = max(1, int(max_history_samples))
+        self.max_history_samples = max(0, int(max_history_samples))
         self.max_retired_records = max(0, int(max_retired_records))
         self.status = SourceStatus()
         self._last_readings: dict[str, Reading] | None = None
@@ -94,7 +102,7 @@ class TelemetryStore:
         self._history_clocks: dict[str, deque[float]] = {}
         self._history_runs: dict[str, deque[int]] = {}
         self._continuous_samples: dict[str, int] = {}
-        self._history_limit = MAX_HISTORY_PER_SENSOR
+        self._history_limit = min(MAX_HISTORY_PER_SENSOR, self.max_history_samples)
         self._next_expiry_clock = math.inf
         self._next_expiry_wall = math.inf
         self._active_keys: set[str] = set()
@@ -102,9 +110,11 @@ class TelemetryStore:
         self._stale_interruption = False
         self._last_ingest_wall: float | None = None
         self._source_mode = "live"
+        self._replay_clock_attached = False
         self._replay_completed_clock: float | None = None
         self._replay_completed_wall: float | None = None
         self.set_source_mode(source_mode)
+        self._replay_clock_attached = source_mode == "replay" and (monotonic_clock is not None or wall_clock is not None)
 
     @property
     def source_mode(self) -> str:
@@ -137,6 +147,8 @@ class TelemetryStore:
         with self.lock:
             if mode == self._source_mode:
                 return
+            if self._replay_clock_attached or self._replay_completed_clock is not None:
+                raise ValueError("a replay timeline cannot change source mode; construct a new telemetry store")
             if self.status.sample_count or self._source_error is not None or self._source_stale_message is not None:
                 raise ValueError("source mode must be selected before reading samples")
             self._source_mode = mode
@@ -174,6 +186,7 @@ class TelemetryStore:
                 raise ValueError("replay clocks must be selected before reading samples")
             self._clock = clock
             self._wall_clock = wall_clock
+            self._replay_clock_attached = True
 
     def source_age(self) -> float | None:
         """Elapsed source age in the selected provider's time domain."""
@@ -291,7 +304,7 @@ class TelemetryStore:
                     record.value = reading.value
                     record.observed_at = now
                     record.observed_monotonic = clock
-                    if record.value is not None:
+                    if record.value is not None and self._history_limit:
                         if not record.history:
                             self._schedule_expiry_locked(now, clock)
                         count = self._continuous_samples[key]
@@ -453,16 +466,31 @@ class TelemetryStore:
     def snapshot(self) -> tuple[dict[str, SensorRecord], SourceStatus]:
         now, clock = self._wall_clock(), self._clock()
         with self.lock:
-            self._refresh_stale_locked(now, clock)
-            # Monotonic ages keep the age ceiling effective when no source
-            # updates arrive, without interpreting injected historical epochs
-            # as wall-clock time at the caller's current instant.
-            self._maintain_locked(None, clock)
+            self._refresh_for_read_locked(now, clock)
             rows = {
                 key: SensorRecord(record.reading, record.value, record.observed_at, deque(), record.observed_monotonic)
                 for key, record in self.records.items()
             }
             return rows, replace(self.status)
+
+    def source_status(self) -> SourceStatus:
+        """Copy current source status without materializing a reading catalogue.
+
+        Freshness and retention maintenance are identical to ``snapshot()``.
+        The returned mutable dataclass is independent of the store, so a
+        headless consumer can inspect it without sharing internal state.
+        """
+        now, clock = self._wall_clock(), self._clock()
+        with self.lock:
+            self._refresh_for_read_locked(now, clock)
+            return replace(self.status)
+
+    def _refresh_for_read_locked(self, now: float, clock: float) -> None:
+        self._refresh_stale_locked(now, clock)
+        # Monotonic ages keep the age ceiling effective when no source
+        # updates arrive, without interpreting injected historical epochs
+        # as wall-clock time at the caller's current instant.
+        self._maintain_locked(None, clock)
 
     def history_for(self, key: str) -> list[tuple[float, float]]:
         with self.lock:
@@ -582,6 +610,7 @@ class ReaderThread:
     def __init__(self, store: TelemetryStore, interval: float, on_update: Callable[[], None] | None = None):
         self.store = store
         self.interval = _interval(interval)
+        self.store.set_source_mode("live")
         self.on_update = on_update
         self.stop_event = threading.Event()
         self._wake_event = threading.Event()
@@ -660,8 +689,8 @@ def demo_snapshot(sequence: int, now: float | None = None) -> Snapshot:
 class DemoThread:
     def __init__(self, store: TelemetryStore, interval: float, on_update: Callable[[], None] | None = None):
         self.store = store
-        self.store.set_source_mode("demo")
         self.interval = _interval(interval)
+        self.store.set_source_mode("demo")
         self.on_update = on_update
         self.stop_event = threading.Event()
         self._wake_event = threading.Event()

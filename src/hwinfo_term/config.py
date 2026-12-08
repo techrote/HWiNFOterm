@@ -13,6 +13,7 @@ from typing import Any
 
 TILES = ["metrics", "sensors", "history", "alerts"]
 MAX_HISTORY_CHART_ROWS = 8
+MAX_WATCH_EVENTS = 256
 HISTORY_CHART_STYLES = ("block", "stem", "point")
 SENSOR_SORTS = ("category", "sensor", "label", "value")
 SENSOR_QUALITIES = ("all", "available", "problems")
@@ -313,17 +314,33 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
             value = float(event["value"])
             if not math.isfinite(value):
                 continue
-            clean_events.append({
+            item = {
                 "time": str(event.get("time", ""))[:40],
                 "watch": str(event.get("watch", ""))[:64],
                 "sensor": str(event.get("sensor", ""))[:64],
                 "label": str(event.get("label", ""))[:128],
                 "state": str(event.get("state", ""))[:16],
                 "value": value,
-            })
+            }
+            if isinstance(event.get("unit"), str) and len(event["unit"]) <= 32:
+                item["unit"] = event["unit"]
+            if event.get("direction") in ("above", "below"):
+                item["direction"] = event["direction"]
+            if event.get("source_mode") in ("live", "demo", "replay"):
+                item["source_mode"] = event["source_mode"]
+            for key in ("trigger", "rearm", "duration"):
+                try:
+                    if isinstance(event.get(key), bool):
+                        continue
+                    number = float(event[key])
+                    if math.isfinite(number) and (key != "duration" or 0 <= number <= 3600):
+                        item[key] = number
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+            clean_events.append(item)
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
-    cfg["events"] = clean_events[:256]
+    cfg["events"] = clean_events[:MAX_WATCH_EVENTS]
     cfg["version"] = 1
     return cfg, error
 

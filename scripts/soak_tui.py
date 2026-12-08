@@ -21,7 +21,8 @@ import time
 from pathlib import Path
 
 
-def _worker(source: Path, state: Path, stats_path: Path, sensors: int, colour: str) -> int:
+def _worker(source: Path, state: Path, stats_path: Path, sensors: int, colour: str,
+            outage_every: int, missing_every: int) -> int:
     import copy
     import threading
 
@@ -36,6 +37,12 @@ def _worker(source: Path, state: Path, stats_path: Path, sensors: int, colour: s
     config.update(poll_interval=0.25, history_seconds=900, colour_mode=colour,
                   pinned=keys[:12], history_keys=keys[:48], history_initialized=True,
                   cards_keys=keys[:36], cards_initialized=True, history_show_averages=True)
+    config["watches"] = [
+        {"id": "soak-usage", "sensor": keys[0], "label": "Synthetic usage", "unit": "%", "kind": "usage",
+         "above": 75.0, "below": 60.0, "duration": 2.0, "direction": "above", "enabled": True, "active": False, "since": None},
+        {"id": "soak-fan", "sensor": keys[2], "label": "Synthetic fan", "unit": "RPM", "kind": "fan",
+         "above": 500.0, "below": 250.0, "duration": 1.0, "direction": "below", "enabled": True, "active": False, "since": None},
+    ]
     app = TUIApp(state, config, demo=True)
     started = time.monotonic()
 
@@ -45,7 +52,7 @@ def _worker(source: Path, state: Path, stats_path: Path, sensors: int, colour: s
             while not self.stop_event.is_set():
                 self._wake_event.clear()
                 sequence += 1
-                if sequence % 120 == 0:
+                if sequence % outage_every == 0:
                     self.store.source_error("SYNTHETIC SOAK: injected source interruption")
                 else:
                     readings = {}
@@ -56,7 +63,7 @@ def _worker(source: Path, state: Path, stats_path: Path, sensors: int, colour: s
                         kind, unit, scale = (("usage", "%", 50), ("temperature", "°C", 35),
                                              ("fan", "RPM", 900), ("power", "W", 80))[index % 4]
                         value = scale * (1.1 + math.sin(sequence / 15 + index / 7))
-                        if sequence % 113 == 0 and index % 9 == 0:
+                        if sequence % missing_every == 0 and index % 9 == 0:
                             value = None
                         readings[key] = Reading(key, index // 16, 0, index,
                                                 f"Synthetic device {index // 16}", f"Reading {index} 温度",
@@ -73,6 +80,8 @@ def _worker(source: Path, state: Path, stats_path: Path, sensors: int, colour: s
                         "retired_records": self.store.retired_record_count,
                         "retired_budget": self.store.max_retired_records,
                         "threads": len(threading.enumerate()),
+                        "source_state": status.state, "notification_error": status.notification_error,
+                        "watch_events": len(app.config.get("events", [])), "configuration_error": app.save_error,
                     }
                     temporary = stats_path.with_suffix(".tmp")
                     temporary.write_text(json.dumps(document), encoding="utf-8")
@@ -111,7 +120,8 @@ def _resources(pid: int) -> dict[str, float | int]:
         return {}
 
 
-def run(seconds: float, sensors: int, colour: str, report: Path) -> dict[str, object]:
+def run(seconds: float, sensors: int, colour: str, report: Path,
+        outage_every: int = 120, missing_every: int = 113) -> dict[str, object]:
     if os.name != "posix":
         raise RuntimeError("This harness uses a POSIX PTY; native Windows has separate ConPTY qualification")
     import fcntl
@@ -136,6 +146,7 @@ def run(seconds: float, sensors: int, colour: str, report: Path) -> dict[str, ob
         "live_hwinfo_qualified": False, "platform": sys.platform,
         "python": sys.version.split()[0], "requested_seconds": seconds,
         "sensors": sensors, "colour": colour, "actions": 0, "resizes": 0,
+        "outage_every_polls": outage_every, "missing_every_polls": missing_every,
         "output_bytes": 0, "peak_rss_kib": 0, "peak_fds": 0,
         "resource_samples": [], "failures": [],
     }
@@ -158,7 +169,8 @@ def run(seconds: float, sensors: int, colour: str, report: Path) -> dict[str, ob
         environment = dict(os.environ, TERM="xterm-256color", PYTHONUTF8="1")
         process = subprocess.Popen([sys.executable, "-u", str(frozen_harness), "--worker", str(source),
                                     "--state", str(work / "state"), "--stats", str(stats_path),
-                                    "--sensors", str(sensors), "--colour", colour],
+                                    "--sensors", str(sensors), "--colour", colour,
+                                    "--outage-every", str(outage_every), "--missing-every", str(missing_every)],
                                    stdin=slave, stdout=slave, stderr=slave, cwd=work, env=environment, start_new_session=True)
         started = time.monotonic()
         last_report = started
@@ -169,7 +181,8 @@ def run(seconds: float, sensors: int, colour: str, report: Path) -> dict[str, ob
         actions = [b"2", b"\x1b[B" * 8, b"\x1b[6~", b"s", b"k", b"o", b"l", b"\x0c",
                    b"8", b"\x1b[F", b"\x1b[H", b"\x1b[1;5B", b"7", b";", b".", b",",
                    b"\x1bOR", b"\x1b", b"6", b"\x12", b"1", b"\x1bOQ", b"\x1bOQ",
-                   b"\x10", b"source", b"\r", b"?", b"\x1b[<0;3;2M\x1b[<0;3;2m"]
+                   b"\x10", b"source", b"\r", b"?", b"\x1b[<0;3;2M\x1b[<0;3;2m",
+                   b"4", b"\t", b"\x1b[F", b"\r", b"\x1b", b"\t", b"\x1b[H"]
         sizes = [(24, 80), (10, 40), (9, 39), (50, 160), (60, 200), (40, 120)]
         try:
             while process.poll() is None and time.monotonic() - started < seconds:
@@ -206,6 +219,8 @@ def run(seconds: float, sensors: int, colour: str, report: Path) -> dict[str, ob
                             result["failures"].append("Telemetry exceeded its declared retention budget")
                         if stats["threads"] > 4:
                             result["failures"].append("Telemetry worker exceeded the bounded thread count")
+                        if stats["notification_error"] or stats["configuration_error"]:
+                            result["failures"].append("Observer notification or configuration persistence failed")
                         if now - started - stats["elapsed_seconds"] > 30.0:
                             result["failures"].append("Telemetry worker stopped making progress")
                     elif now - started > 30.0:
@@ -262,15 +277,19 @@ def main() -> int:
     parser.add_argument("--sensors", type=int, default=1000)
     parser.add_argument("--colour", choices=("truecolor", "256", "16", "mono"), default="256")
     parser.add_argument("--report", type=Path, default=Path("dist/pty-soak.json"))
+    parser.add_argument("--outage-every", type=int, default=120, metavar="POLLS", help="inject one source failure after this many polls (default 120)")
+    parser.add_argument("--missing-every", type=int, default=113, metavar="POLLS", help="inject missing values after this many polls (default 113)")
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--state", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--stats", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not math.isfinite(args.seconds) or args.seconds <= 0 or not 48 <= args.sensors <= 10_000:
         parser.error("seconds must be positive/finite and sensors must be between 48 and 10,000")
+    if not 2 <= args.outage_every <= 100_000 or not 2 <= args.missing_every <= 100_000:
+        parser.error("outage/missing periods must be between 2 and 100,000 polls")
     if args.worker is not None:
-        return _worker(args.worker, args.state, args.stats, args.sensors, args.colour)
-    result = run(args.seconds, args.sensors, args.colour, args.report)
+        return _worker(args.worker, args.state, args.stats, args.sensors, args.colour, args.outage_every, args.missing_every)
+    result = run(args.seconds, args.sensors, args.colour, args.report, args.outage_every, args.missing_every)
     print(json.dumps({key: value for key, value in result.items() if key not in {"resource_samples", "module_sha256", "output_tail"}}, indent=2))
     return 0 if result["result"] == "pass" else 1
 

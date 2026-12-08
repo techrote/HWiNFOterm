@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="882" height="464" viewBox="0 0 882 464" role="img" aria-labelledby="title description">
+<title id="title">HWiNFOterm watch events — simulated demo data</title>
+<desc id="description">A reproducible rendering of the application cell grid, using synthetic readings. This is not live hardware telemetry.</desc>
+<metadata>{"columns": 100, "rows": 24, "simulated": true, "source_sha256": "5ee6a0c3d7d8f5082b1f2ed55ab89f6065f95ce6648b2e127ac6764433ec99b9", "version": "0.2.0"}</metadata>
+<rect width="100%" height="100%" rx="8" fill="#0b1016"/>
+<g font-family="Cascadia Mono,DejaVu Sans Mono,monospace" font-size="14" xml:space="preserve">
+<rect x="16" y="16" width="8.5" height="18" fill="#0b1016"/>
+<rect x="24.5" y="16" width="34" height="18" fill="#7ddbb0"/>
+<rect x="58.5" y="16" width="807.5" height="18" fill="#0b1016"/>
+<text x="24.5" y="30" fill="#071014" font-weight="700" textLength="34" lengthAdjust="spacingAndGlyphs">HIDE</text>
+<text x="75.5" y="30" fill="#7ddbb0" font-weight="700" textLength="85" lengthAdjust="spacingAndGlyphs">HWiNFOterm</text>
+<text x="160.5" y="30" fill="#a9b8c5" font-weight="400" textLength="136" lengthAdjust="spacingAndGlyphs">  SIMULATED DATA</text>
+<text x="781" y="30" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:05:20</text>
+<rect x="16" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="24.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="50" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="58.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="84" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="92.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="118" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="126.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="152" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="160.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="186" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="194.5" y="34" width="25.5" height="18" fill="#7ddbb0"/>
+<rect x="220" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="228.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="254" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="262.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="288" y="34" width="8.5" height="18" fill="#0b1016"/>
+<rect x="296.5" y="34" width="25.5" height="18" fill="#182430"/>
+<rect x="322" y="34" width="544" height="18" fill="#0b1016"/>
+<text x="24.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> D </text>
+<text x="58.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> S </text>
+<text x="92.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> H </text>
+<text x="126.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> N </text>
+<text x="160.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> C </text>
+<text x="194.5" y="48" fill="#071014" font-weight="700" textLength="25.5" lengthAdjust="spacingAndGlyphs"> A </text>
+<text x="228.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> T </text>
+<text x="262.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> R </text>
+<text x="296.5" y="48" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs"> ? </text>
+<text x="832" y="48" fill="#35bb99" font-weight="700" textLength="25.5" lengthAdjust="spacingAndGlyphs">[C]</text>
+<rect x="16" y="52" width="850" height="18" fill="#182430"/>
+<text x="24.5" y="66" fill="#69d391" font-weight="400" textLength="714" lengthAdjust="spacingAndGlyphs">DEMO  ·  6 readings  ·  last change 0.0s ago  ·  SIMULATED DATA · explicit demo mode</text>
+<rect x="16" y="70" width="850" height="18" fill="#0b1016"/>
+<text x="24.5" y="84" fill="#7ddbb0" font-weight="700" textLength="144.5" lengthAdjust="spacingAndGlyphs">WATCH EVENTS · 10</text>
+<text x="738.5" y="84" fill="#35bb99" font-weight="700" textLength="110.5" lengthAdjust="spacingAndGlyphs">[Tab Watches]</text>
+<rect x="16" y="88" width="850" height="18" fill="#0b1016"/>
+<text x="33" y="102" fill="#a9b8c5" font-weight="400" textLength="255" lengthAdjust="spacingAndGlyphs">Time     State Reading / value</text>
+<text x="806.5" y="102" fill="#6d7c89" font-weight="400" textLength="42.5" lengthAdjust="spacingAndGlyphs">10/10</text>
+<rect x="16" y="106" width="850" height="18" fill="#0b1016"/>
+<text x="33" y="120" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:04:41</text>
+<text x="109.5" y="120" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">CLR</text>
+<text x="135" y="120" fill="#e5edf3" font-weight="400" textLength="561" lengthAdjust="spacingAndGlyphs">  CPU package                                                     </text>
+<text x="696" y="120" fill="#a9b8c5" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs">53.5 °C</text>
+<rect x="16" y="124" width="850" height="18" fill="#0b1016"/>
+<text x="33" y="138" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:04:25</text>
+<text x="109.5" y="138" fill="#f0c75e" font-weight="400" textLength="34" lengthAdjust="spacingAndGlyphs">TRIG</text>
+<text x="143.5" y="138" fill="#e5edf3" font-weight="400" textLength="552.5" lengthAdjust="spacingAndGlyphs"> CPU package                                                     </text>
+<text x="696" y="138" fill="#f0c75e" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs">60.9 °C</text>
+<rect x="16" y="142" width="850" height="18" fill="#0b1016"/>
+<text x="33" y="156" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:03:44</text>
+<text x="109.5" y="156" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">CLR</text>
+<text x="135" y="156" fill="#e5edf3" font-weight="400" textLength="561" lengthAdjust="spacingAndGlyphs">  CPU package                                                     </text>
+<text x="696" y="156" fill="#a9b8c5" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs">53.8 °C</text>
+<rect x="16" y="160" width="850" height="18" fill="#0b1016"/>
+<text x="33" y="174" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:03:28</text>
+<text x="109.5" y="174" fill="#f0c75e" font-weight="400" textLength="34" lengthAdjust="spacingAndGlyphs">TRIG</text>
+<text x="143.5" y="174" fill="#e5edf3" font-weight="400" textLength="552.5" lengthAdjust="spacingAndGlyphs"> CPU package                                                     </text>
+<text x="696" y="174" fill="#f0c75e" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs">60.9 °C</text>
+<rect x="16" y="178" width="850" height="18" fill="#0b1016"/>
+<text x="33" y="192" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:02:48</text>
+<text x="109.5" y="192" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">CLR</text>
+<text x="135" y="192" fill="#e5edf3" font-weight="400" textLength="561" lengthAdjust="spacingAndGlyphs">  CPU package                                                     </text>
+<text x="696" y="192" fill="#a9b8c5" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs">53.4 °C</text>
+<rect x="16" y="196" width="850" height="18" fill="#0b1016"/>
+<text x="33" y="210" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:02:32</text>
+<text x="109.5" y="210" fill="#f0c75e" font-weight="400" textLength="34" lengthAdjust="spacingAndGlyphs">TRIG</text>
+<text x="143.5" y="210" fill="#e5edf3" font-weight="400" textLength="552.5" lengthAdjust="spacingAndGlyphs"> CPU package                                                     </text>
+<text x="696" y="210" fill="#f0c75e" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs">61.0 °C</text>
+<rect x="16" y="214" width="850" height="18" fill="#0b1016"/>
+<text x="33" y="228" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:01:51</text>
+<text x="109.5" y="228" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">CLR</text>
+<text x="135" y="228" fill="#e5edf3" font-weight="400" textLength="561" lengthAdjust="spacingAndGlyphs">  CPU package                                                     </text>
+<text x="696" y="228" fill="#a9b8c5" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs">53.7 °C</text>
+<rect x="16" y="232" width="850" height="18" fill="#0b1016"/>
+<text x="33" y="246" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:01:35</text>
+<text x="109.5" y="246" fill="#f0c75e" font-weight="400" textLength="34" lengthAdjust="spacingAndGlyphs">TRIG</text>
+<text x="143.5" y="246" fill="#e5edf3" font-weight="400" textLength="552.5" lengthAdjust="spacingAndGlyphs"> CPU package                                                     </text>
+<text x="696" y="246" fill="#f0c75e" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs">60.9 °C</text>
+<rect x="16" y="250" width="850" height="18" fill="#0b1016"/>
+<text x="33" y="264" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:00:55</text>
+<text x="109.5" y="264" fill="#a9b8c5" font-weight="400" textLength="25.5" lengthAdjust="spacingAndGlyphs">CLR</text>
+<text x="135" y="264" fill="#e5edf3" font-weight="400" textLength="561" lengthAdjust="spacingAndGlyphs">  CPU package                                                     </text>
+<text x="696" y="264" fill="#a9b8c5" font-weight="400" textLength="59.5" lengthAdjust="spacingAndGlyphs">53.3 °C</text>
+<rect x="16" y="268" width="17" height="18" fill="#0b1016"/>
+<rect x="33" y="268" width="816" height="18" fill="#1c4145"/>
+<rect x="849" y="268" width="17" height="18" fill="#0b1016"/>
+<text x="33" y="282" fill="#a9b8c5" font-weight="400" textLength="68" lengthAdjust="spacingAndGlyphs">12:00:38</text>
+<text x="109.5" y="282" fill="#f0c75e" font-weight="700" textLength="34" lengthAdjust="spacingAndGlyphs">TRIG</text>
+<text x="152" y="282" fill="#e5edf3" font-weight="700" textLength="93.5" lengthAdjust="spacingAndGlyphs">CPU package</text>
+<text x="696" y="282" fill="#f0c75e" font-weight="700" textLength="59.5" lengthAdjust="spacingAndGlyphs">60.8 °C</text>
+<rect x="16" y="286" width="850" height="18" fill="#0b1016"/>
+<rect x="16" y="304" width="850" height="18" fill="#0b1016"/>
+<rect x="16" y="322" width="850" height="18" fill="#0b1016"/>
+<rect x="16" y="340" width="850" height="18" fill="#0b1016"/>
+<rect x="16" y="358" width="850" height="18" fill="#0b1016"/>
+<rect x="16" y="376" width="850" height="18" fill="#0b1016"/>
+<rect x="16" y="394" width="850" height="18" fill="#0b1016"/>
+<rect x="16" y="412" width="850" height="18" fill="#182430"/>
+<text x="16" y="426" fill="#a9b8c5" font-weight="400" textLength="850" lengthAdjust="spacingAndGlyphs"> Synthetic demo values · never presented as hardware readings                                       </text>
+<rect x="16" y="430" width="850" height="18" fill="#0b1016"/>
+<text x="16" y="444" fill="#a9b8c5" font-weight="400" textLength="850" lengthAdjust="spacingAndGlyphs"> ↑↓ select event   Enter details   Home/End   Tab watches   Q quit   F2 header   F3 settings        </text>
+</g>
+</svg>
