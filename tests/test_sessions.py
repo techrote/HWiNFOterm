@@ -165,6 +165,73 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(document["source_error"], "mapping unavailable")
         live.assert_not_called()
 
+    def test_summary_and_snapshot_derive_stale_state_from_the_final_recorded_gap(self):
+        with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:
+            writer.snapshot(snapshot(), 0.0, 1_700_000_000.0, "connected", True)
+            writer.finish(10.0, "complete")
+        summary = inspect_session(self.path)
+        self.assertEqual(summary.last_state, "stale")
+        self.assertEqual(summary.source_age_seconds, 10.0)
+        for option, field in (("--once", "source_state"), ("--summary", "final_source_state")):
+            with self.subTest(option=option):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(main(["--replay", str(self.path), option, "--json"]), 0)
+                result = json.loads(output.getvalue())
+                self.assertEqual(result[field], "stale")
+                self.assertEqual(result["source_age_seconds"], 10.0)
+
+    def test_summary_does_not_accept_changed_values_in_an_explicit_nonfresh_read(self):
+        with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:
+            writer.snapshot(snapshot(1, 50.0), 0.0, 1_700_000_000.0, "connected", True)
+            writer.snapshot(snapshot(2, 99.0), 0.5, 1_700_000_000.5, "connected", False)
+            writer.finish(0.5, "complete")
+        summary = inspect_session(self.path, include_statistics=True)
+        self.assertEqual(summary.last_snapshot, snapshot(1, 50.0))
+        self.assertEqual(summary.last_observed_at, 1_700_000_000.0)
+        self.assertEqual(summary.source_age_seconds, 0.5)
+        self.assertEqual(summary.statistics[0]["samples"], 1)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(main(["--replay", str(self.path), "--once", "--json"]), 0)
+        self.assertEqual(json.loads(output.getvalue())["readings"][0]["value"], 50.0)
+
+    def test_a_session_with_only_nonfresh_reads_has_no_accepted_snapshot(self):
+        with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:
+            writer.snapshot(snapshot(), 0.0, 1_700_000_000.0, "connected", False)
+            writer.finish(0.1, "complete")
+        summary = inspect_session(self.path)
+        self.assertIsNone(summary.last_snapshot)
+        self.assertIsNone(summary.source_age_seconds)
+        self.assertEqual(summary.last_state, "empty")
+        self.assertEqual(summary.sensor_keys, set())
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["--replay", str(self.path), "--once"]), 2)
+
+    def test_successful_nonfresh_read_recovers_empty_source_without_inventing_values(self):
+        with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:
+            writer.error("mapping stopped", 0.0, 1_700_000_000.0)
+            writer.snapshot(snapshot(), 0.5, 1_700_000_000.5, "connected", False)
+            writer.finish(0.5, "complete")
+        summary = inspect_session(self.path)
+        self.assertIsNone(summary.last_snapshot)
+        self.assertEqual(summary.last_state, "empty")
+        self.assertEqual(summary.last_error, "")
+
+    def test_summary_recovers_read_access_without_restarting_freshness_or_stale_latch(self):
+        for elapsed, expected in ((2.0, "connected"), (6.0, "stale")):
+            with self.subTest(recovery_at=elapsed):
+                self.path.unlink(missing_ok=True)
+                with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:
+                    writer.snapshot(snapshot(), 0.0, 1_700_000_000.0, "connected", True)
+                    writer.error("mapping stopped", 1.0, 1_700_000_001.0)
+                    writer.snapshot(snapshot(), elapsed, 1_700_000_000.0 + elapsed, "connected", False)
+                    writer.finish(elapsed, "complete")
+                summary = inspect_session(self.path)
+                self.assertEqual(summary.last_state, expected)
+                self.assertEqual(summary.last_error, "")
+                self.assertEqual(summary.source_age_seconds, elapsed)
+
     def test_existing_recording_is_never_overwritten_or_read_from_provider(self):
         self.record()
         original = self.path.read_bytes()

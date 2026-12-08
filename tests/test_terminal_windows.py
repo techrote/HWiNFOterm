@@ -12,7 +12,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from windows_conpty import PseudoConsole
+from windows_conpty import CONSOLE_STDIO_BOOTSTRAP, PseudoConsole
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,37 +28,7 @@ class WindowsTerminalIntegrationTests(unittest.TestCase):
 
     def launch(self, script):
         child = self.root / "child.py"
-        # CreateProcess may retain the noninteractive host's standard handles
-        # even though the child is attached to ConPTY. Bind the child to its own
-        # console devices before constructing Python's standard streams. Both
-        # CRT descriptors and GetStdHandle must describe that same console.
-        # GetConsoleMode requires read access even for an output handle.
-        prefix = textwrap.dedent('''\
-            import ctypes
-            import msvcrt
-            import os
-            import sys
-            from ctypes import wintypes as w
-            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-            kernel.SetStdHandle.argtypes = [w.DWORD, w.HANDLE]
-            kernel.SetStdHandle.restype = w.BOOL
-            for descriptor, device, flags, standard in (
-                (0, "CONIN$", os.O_RDWR | os.O_BINARY, 0xFFFFFFF6),
-                (1, "CONOUT$", os.O_RDWR | os.O_BINARY, 0xFFFFFFF5),
-                (2, "CONOUT$", os.O_RDWR | os.O_BINARY, 0xFFFFFFF4),
-            ):
-                opened = os.open(device, flags)
-                try:
-                    os.dup2(opened, descriptor)
-                finally:
-                    if opened != descriptor:
-                        os.close(opened)
-                if not kernel.SetStdHandle(standard, msvcrt.get_osfhandle(descriptor)):
-                    raise OSError(ctypes.get_last_error(), "SetStdHandle failed")
-            sys.stdin = sys.__stdin__ = open(0, "r", encoding="utf-8", closefd=False)
-            sys.stdout = sys.__stdout__ = open(1, "w", encoding="utf-8", buffering=1, closefd=False)
-            sys.stderr = sys.__stderr__ = open(2, "w", encoding="utf-8", buffering=1, closefd=False)
-        ''')
+        prefix = CONSOLE_STDIO_BOOTSTRAP
         prefix += f"sys.path.insert(0, {str(ROOT / 'src')!r})\n"
         child.write_text(prefix + textwrap.dedent(script), encoding="utf-8")
         console = PseudoConsole([sys.executable, "-I", str(child)], str(self.root))
@@ -95,7 +65,7 @@ class WindowsTerminalIntegrationTests(unittest.TestCase):
         ''')
         console.wait_for("SIMULATED")
         console.send("8")
-        console.wait_for("Cards")
+        console.wait_for("CARDS")
         console.resize(68, 18)
         console.send("\x10")
         console.wait_for("COMMAND PALETTE")
@@ -137,12 +107,13 @@ class WindowsTerminalIntegrationTests(unittest.TestCase):
             print("HWINFOTERM_INPUT_DONE", flush=True)
         ''')
         console.wait_for("HWINFOTERM_INPUT_READY")
-        console.send("\u00e0M\u6e29\u5ea6\U0001f525\x1b[C\r")
+        console.send("\u00e0M\u6e29\u5ea6\U0001f525\x1b[200~q\x03\u00e0\U0001f525\x1b[201~\x1b[C\r")
         console.wait_for("HWINFOTERM_INPUT_DONE")
         self.assertEqual(console.wait(), 0)
         report = json.loads(self.result.read_text(encoding="utf-8"))
         events = report["events"]
         self.assertEqual("".join(event["text"] for event in events if event["kind"] == "text"), "àM温度🔥", json.dumps(report, ensure_ascii=True))
+        self.assertEqual([event["text"] for event in events if event["kind"] == "paste"], ["q\x03à🔥"], json.dumps(report, ensure_ascii=True))
         self.assertEqual([event["key"] for event in events if event["kind"] == "key"], ["right", "enter"])
 
 

@@ -41,7 +41,7 @@ def _snapshot(args: argparse.Namespace) -> int:
             summary = inspect_session(args.replay)
             snap = summary.last_snapshot
             if snap is None:
-                raise SessionError("recording contains no successful snapshots")
+                raise SessionError("recording contains no accepted fresh snapshots")
             observed_at = summary.last_observed_at
         else:
             snap = demo_snapshot(1) if args.demo else read_snapshot()
@@ -56,7 +56,7 @@ def _snapshot(args: argparse.Namespace) -> int:
         document = snapshot_document(snap, provider, observed_at)
         if summary:
             document.update(historical=True, source_state=summary.last_state, recording_complete=summary.complete,
-                            source_error=summary.last_error or None)
+                            source_error=summary.last_error or None, source_age_seconds=summary.source_age_seconds)
         # ASCII escapes keep JSON lossless when Windows redirects stdout through
         # a legacy code page. Console text modes still display Unicode labels.
         _print(json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2))
@@ -186,6 +186,7 @@ def _summary(args: argparse.Namespace) -> int:
         "distinct_readings": len(summary.sensor_keys), "complete": summary.complete,
         "end_reason": summary.reason, "final_source_state": summary.last_state,
         "final_source_error": summary.last_error or None,
+        "source_age_seconds": summary.source_age_seconds,
         "statistics": summary.statistics,
         "statistics_method": "Fresh observations; held-value time mean over covered intervals only. Outages, missing readings and stale tails are excluded. Unit/kind changes are separate series.",
     }

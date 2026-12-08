@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "experiments": [
+    {
+      "schema_version": 1,
+      "source_commit": "9b523614d7f2eb65cadbe3d4a856123cd615582a",
+      "worktree_dirty": false,
+      "python": "3.12.16",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "phases": {
+        "memory": {
+          "result": "pass",
+          "readings": 1000,
+          "input_samples_per_reading": 1900,
+          "baseline_ref": null,
+          "candidate_history_budget": 250000,
+          "rows": [
+            {
+              "implementation": "candidate",
+              "retained_samples": 250000,
+              "current_bytes": 22869760,
+              "peak_bytes": 22895952,
+              "elapsed_seconds": 9.117,
+              "within_declared_budget": true
+            }
+          ],
+          "measurement": "tracemalloc Python allocations while filling history; shared immutable fixture Reading objects excluded"
+        }
+      },
+      "result": "pass"
+    },
+    {
+      "schema_version": 1,
+      "source_commit": "9b523614d7f2eb65cadbe3d4a856123cd615582a",
+      "worktree_dirty": false,
+      "python": "3.12.16",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "phases": {
+        "memory": {
+          "result": "pass",
+          "readings": 1000,
+          "input_samples_per_reading": 1900,
+          "baseline_ref": null,
+          "candidate_history_budget": 500000,
+          "rows": [
+            {
+              "implementation": "candidate",
+              "retained_samples": 500000,
+              "current_bytes": 43245792,
+              "peak_bytes": 43271984,
+              "elapsed_seconds": 17.224,
+              "within_declared_budget": true
+            }
+          ],
+          "measurement": "tracemalloc Python allocations while filling history; shared immutable fixture Reading objects excluded"
+        }
+      },
+      "result": "pass"
+    },
+    {
+      "schema_version": 1,
+      "source_commit": "9b523614d7f2eb65cadbe3d4a856123cd615582a",
+      "worktree_dirty": false,
+      "python": "3.12.16",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "phases": {
+        "memory": {
+          "result": "pass",
+          "readings": 1000,
+          "input_samples_per_reading": 1900,
+          "baseline_ref": null,
+          "candidate_history_budget": 1000000,
+          "rows": [
+            {
+              "implementation": "candidate",
+              "retained_samples": 1000000,
+              "current_bytes": 83941792,
+              "peak_bytes": 83967984,
+              "elapsed_seconds": 16.601,
+              "within_declared_budget": true
+            }
+          ],
+          "measurement": "tracemalloc Python allocations while filling history; shared immutable fixture Reading objects excluded"
+        }
+      },
+      "result": "pass"
+    },
+    {
+      "schema_version": 1,
+      "source_commit": "9b523614d7f2eb65cadbe3d4a856123cd615582a",
+      "worktree_dirty": false,
+      "python": "3.12.16",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "phases": {
+        "memory": {
+          "result": "pass",
+          "readings": 1000,
+          "input_samples_per_reading": 1900,
+          "baseline_ref": null,
+          "candidate_history_budget": 2000000,
+          "rows": [
+            {
+              "implementation": "candidate",
+              "retained_samples": 1800000,
+              "current_bytes": 149372160,
+              "peak_bytes": 149398352,
+              "elapsed_seconds": 18.531,
+              "within_declared_budget": true
+            }
+          ],
+          "measurement": "tracemalloc Python allocations while filling history; shared immutable fixture Reading objects excluded"
+        }
+      },
+      "result": "pass"
+    }
+  ]
+}

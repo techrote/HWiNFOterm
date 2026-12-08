@@ -45,9 +45,11 @@ def diagnostic_report(
         try:
             summary = inspect_session(replay)
             source.update(provider=summary.header.provider, historical=True, snapshots=summary.snapshots,
+                          fresh_samples=summary.fresh_samples,
                           errors=summary.errors, elapsed_seconds=summary.elapsed, complete=summary.complete,
-                          final_source_state=summary.last_state, readings=len(summary.sensor_keys))
-            add("source", "ok" if summary.snapshots else "warning", f"Recorded session: {summary.snapshots} snapshots, {summary.errors} source errors; historical data")
+                          final_source_state=summary.last_state, source_age_seconds=summary.source_age_seconds,
+                          readings=len(summary.sensor_keys))
+            add("source", "ok" if summary.fresh_samples else "warning", f"Recorded session: {summary.snapshots} snapshots ({summary.fresh_samples} fresh), {summary.errors} source errors; historical data")
             if not summary.complete:
                 add("recording", "warning", "The recording has no end marker; only its valid recorded prefix is available")
         except (OSError, SessionError) as exc:

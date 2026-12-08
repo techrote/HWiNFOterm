@@ -433,10 +433,15 @@ class SessionSummary:
     reason: str = "incomplete"
     last_snapshot: Snapshot | None = None
     last_observed_at: float | None = None
+    last_observed_elapsed: float | None = None
     last_state: str = "empty"
     last_error: str = ""
     sensor_keys: set[str] = field(default_factory=set)
     statistics: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def source_age_seconds(self) -> float | None:
+        return None if self.last_observed_elapsed is None else self.elapsed - self.last_observed_elapsed
 
 
 def inspect_session(path: Path, *, include_statistics: bool = False, query: str = "", keys: tuple[str, ...] = ()) -> SessionSummary:
@@ -446,6 +451,7 @@ def inspect_session(path: Path, *, include_statistics: bool = False, query: str 
     with SessionReader(path) as reader:
         summary = SessionSummary(reader.header)
         analysis = SessionStatistics(reader.header.stale_after) if include_statistics else None
+        stale_latched = False
         for event in reader:
             if analysis is not None:
                 try:
@@ -453,22 +459,38 @@ def inspect_session(path: Path, *, include_statistics: bool = False, query: str 
                 except ValueError as exc:
                     raise SessionError(str(exc)) from exc
             summary.elapsed = event.elapsed
+            if summary.source_age_seconds is not None and summary.source_age_seconds >= reader.header.stale_after:
+                stale_latched = True
             if event.snapshot is not None:
                 summary.snapshots += 1
                 summary.fresh_samples += int(event.fresh)
-                summary.last_snapshot = event.snapshot
-                summary.last_observed_at = event.observed_at
-                summary.last_state = event.state
-                summary.last_error = ""
-                summary.sensor_keys.update(event.snapshot.readings)
-                if len(summary.sensor_keys) > MAX_READING_COUNT:
-                    raise SessionError(f"session contains more than {MAX_READING_COUNT} distinct readings")
+                if event.fresh:
+                    # A successful read is not necessarily a new observation.
+                    # Keep the same accepted values and timestamps as playback
+                    # and statistics when a file explicitly says fresh=false.
+                    summary.last_snapshot = event.snapshot
+                    summary.last_observed_at = event.observed_at
+                    summary.last_observed_elapsed = event.elapsed
+                    summary.last_state = event.state
+                    summary.last_error = ""
+                    stale_latched = False
+                    summary.sensor_keys.update(event.snapshot.readings)
+                    if len(summary.sensor_keys) > MAX_READING_COUNT:
+                        raise SessionError(f"session contains more than {MAX_READING_COUNT} distinct readings")
+                else:
+                    if event.state == "stale":
+                        stale_latched = True
+                    summary.last_state = ("stale" if stale_latched else event.state
+                                          if summary.last_snapshot is not None else "empty")
+                    summary.last_error = ""
             elif event.kind == "error":
                 summary.errors += 1
                 summary.last_state = "unavailable"
                 summary.last_error = event.message
             elif event.kind == "end":
                 summary.reason = event.reason
+            if stale_latched and summary.last_state != "unavailable":
+                summary.last_state = "stale"
         summary.complete = reader.complete
         if analysis is not None:
             terms, selected = compile_query(query), set(keys)

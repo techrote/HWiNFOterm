@@ -62,6 +62,7 @@ def _worker(source: Path, state: Path, stats_path: Path, sensors: int, colour: s
                                                 f"Synthetic device {index // 16}", f"Reading {index} 温度",
                                                 unit, kind, value, None, None, None)
                     self.store.ingest(Snapshot(sequence, readings))
+                self.store.notify_update(self.on_update)
                 if sequence % 20 == 0:
                     rows, status = self.store.snapshot()
                     document = {
@@ -78,7 +79,7 @@ def _worker(source: Path, state: Path, stats_path: Path, sensors: int, colour: s
                     temporary.replace(stats_path)
                 self._wake_event.wait(self.interval)
 
-    app.reader = LoadReader(app.store, 0.25)
+    app.reader = LoadReader(app.store, 0.25, on_update=app._source_updated.set)
     return app.run()
 
 
@@ -120,10 +121,18 @@ def run(seconds: float, sensors: int, colour: str, report: Path) -> dict[str, ob
     import termios
 
     root = Path(__file__).resolve().parents[1]
-    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=False).stdout.strip()
+    def git(*arguments: str) -> str:
+        response = subprocess.run(["git", *arguments], cwd=root, capture_output=True, text=True, check=False)
+        return response.stdout.strip() if response.returncode == 0 else "unknown"
+
+    commit = git("rev-parse", "HEAD")
     report.parent.mkdir(parents=True, exist_ok=True)
     result: dict[str, object] = {
-        "result": "running", "source_commit": commit, "synthetic": True,
+        "result": "running", "source_commit": commit,
+        "source_tree": git("rev-parse", "HEAD^{tree}"),
+        "source_dirty": bool(git("status", "--porcelain", "--untracked-files=no")),
+        "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "synthetic": True,
         "live_hwinfo_qualified": False, "platform": sys.platform,
         "python": sys.version.split()[0], "requested_seconds": seconds,
         "sensors": sensors, "colour": colour, "actions": 0, "resizes": 0,
@@ -195,6 +204,12 @@ def run(seconds: float, sensors: int, colour: str, report: Path) -> dict[str, ob
                         stats = result["telemetry"]
                         if stats["history_samples"] > stats["history_budget"] or stats["retired_records"] > stats["retired_budget"]:
                             result["failures"].append("Telemetry exceeded its declared retention budget")
+                        if stats["threads"] > 4:
+                            result["failures"].append("Telemetry worker exceeded the bounded thread count")
+                        if now - started - stats["elapsed_seconds"] > 30.0:
+                            result["failures"].append("Telemetry worker stopped making progress")
+                    elif now - started > 30.0:
+                        result["failures"].append("Telemetry worker never reported successful progress")
                     if resources.get("rss_kib", 0) > 512 * 1024 or resources.get("fds", 0) > 64:
                         result["failures"].append("Resource growth exceeded the 512 MiB / 64 descriptor ceiling")
                     save()
@@ -222,6 +237,8 @@ def run(seconds: float, sensors: int, colour: str, report: Path) -> dict[str, ob
                 result["failures"].append("Application failed to stop after Ctrl+C")
             process.wait(timeout=5)
             after = termios.tcgetattr(slave)
+            if stats_path.exists():
+                result["telemetry"] = json.loads(stats_path.read_text())
             result.update(exit_code=process.returncode, elapsed_seconds=time.monotonic() - started,
                           terminal_restored=before == after, alternate_screen_entered=entered, alternate_screen_exited=exited)
             if process.returncode != 0 or before != after or not entered or not exited:

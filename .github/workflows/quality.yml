@@ -39,6 +39,17 @@ jobs:
         run: python -m compileall -q src tests
       - name: Installed CLI smoke test
         run: python scripts/smoke_installed.py
+      - name: Real Linux terminal smoke
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.11' }}
+        run: python scripts/soak_tui.py --seconds 30 --sensors 1000 --report dist/pty-smoke.json
+      - name: Upload terminal smoke evidence
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.python == '3.11' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: HWiNFOterm-terminal-${{ github.event.pull_request.head.sha || github.sha }}
+          path: dist/pty-smoke.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Windows setup and source launcher
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: powershell
@@ -77,9 +88,9 @@ jobs:
       - name: Qualify the packaged application
         run: |
           $archive = (Get-ChildItem dist/*-portable.zip).FullName
-          python scripts/verify_portable.py $archive --report dist/portable-qualification.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $wheel = (Get-ChildItem dist/*.whl).FullName
+          python scripts/verify_portable.py $archive --wheel $wheel --report dist/portable-qualification.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip install --no-deps --force-reinstall $wheel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/smoke_installed.py

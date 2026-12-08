@@ -256,7 +256,7 @@ def distribution(values):
             "p95_ms": round(ordered[max(0, math.ceil(len(ordered) * 0.95) - 1)], 6), "observations": len(values)}
 
 
-def benchmark(counts: list[int], samples: int, repeats: int, baseline_ref: str | None) -> dict[str, Any]:
+def benchmark(counts: list[int], samples: int, repeats: int, baseline_ref: str | None, history_budget: int = model.DEFAULT_MAX_HISTORY_SAMPLES) -> dict[str, Any]:
     implementations = {"candidate": (model.TelemetryStore, hwinfo.parse_mapping)}
     if baseline_ref:
         implementations["baseline"] = (load_baseline(baseline_ref, "model").TelemetryStore, load_baseline(baseline_ref, "hwinfo").parse_mapping)
@@ -267,7 +267,10 @@ def benchmark(counts: list[int], samples: int, repeats: int, baseline_ref: str |
         origin = time.time()
         initial = sample_readings(count)
         for repeat in range(repeats):
-            stores = {name: cls(history_seconds=900) for name, (cls, _) in implementations.items()}
+            stores = {
+                name: cls(history_seconds=900, **({"max_history_samples": history_budget} if name == "candidate" else {}))
+                for name, (cls, _) in implementations.items()
+            }
             for sequence in range(samples + 5):
                 # One fresh set of Reading objects is shared by both compared
                 # implementations; setup work is outside the timed interval.
@@ -300,12 +303,12 @@ def benchmark(counts: list[int], samples: int, repeats: int, baseline_ref: str |
             record = {"readings": count, "implementation": name, **{key: distribution(values) for key, values in metrics.items()}}
             record["one_poll_five_frames_median_ms"] = round(record["parse"]["median_ms"] + record["ingest"]["median_ms"] + 5 * record["frame_snapshot"]["median_ms"], 6)
             rows.append(record)
-    return {"result": "pass", "baseline_ref": baseline_ref, "fresh_reading_objects": True,
+    return {"result": "pass", "baseline_ref": baseline_ref, "candidate_history_budget": history_budget, "fresh_reading_objects": True,
             "samples_per_repeat": samples, "repeats": repeats, "rows": rows,
             "limitations": "Synthetic fixtures on this host; timing includes Python allocation/GC and host contention. No universal speed threshold is asserted."}
 
 
-def memory_campaign(count: int, samples: int, baseline_ref: str | None) -> dict[str, Any]:
+def memory_campaign(count: int, samples: int, baseline_ref: str | None, history_budget: int = model.DEFAULT_MAX_HISTORY_SAMPLES) -> dict[str, Any]:
     implementations = {"candidate": model.TelemetryStore}
     if baseline_ref:
         implementations["baseline"] = load_baseline(baseline_ref, "model").TelemetryStore
@@ -314,7 +317,7 @@ def memory_campaign(count: int, samples: int, baseline_ref: str | None) -> dict[
     for name, cls in implementations.items():
         gc.collect()
         tracemalloc.start()
-        store = cls(history_seconds=86_400)
+        store = cls(history_seconds=86_400, **({"max_history_samples": history_budget} if name == "candidate" else {}))
         start = time.perf_counter()
         origin = time.time()
         for sequence in range(samples):
@@ -327,7 +330,8 @@ def memory_campaign(count: int, samples: int, baseline_ref: str | None) -> dict[
                      "peak_bytes": peak, "elapsed_seconds": round(time.perf_counter() - start, 3), "within_declared_budget": bounded})
         del store
     return {"result": "pass" if all(row["within_declared_budget"] for row in rows) else "fail",
-            "readings": count, "input_samples_per_reading": samples, "baseline_ref": baseline_ref, "rows": rows,
+            "readings": count, "input_samples_per_reading": samples, "baseline_ref": baseline_ref,
+            "candidate_history_budget": history_budget, "rows": rows,
             "measurement": "tracemalloc Python allocations while filling history; shared immutable fixture Reading objects excluded"}
 
 
@@ -349,9 +353,13 @@ def main() -> int:
     parser.add_argument("--repeats", type=positive, default=3)
     parser.add_argument("--memory-readings", type=positive, default=1000)
     parser.add_argument("--memory-samples", type=positive, default=1900)
+    parser.add_argument("--history-budget", type=int, default=model.DEFAULT_MAX_HISTORY_SAMPLES,
+                        help="candidate history sample budget for resource experiments (default: 250000)")
     parser.add_argument("--baseline-ref", help="trusted local Git revision to compare; e.g. b6b4ffc")
     parser.add_argument("--output", type=Path, help="also write the JSON report to this path")
     args = parser.parse_args()
+    if not 1 <= args.history_budget <= 2_000_000:
+        parser.error("history experiments are limited to 1–2000000 retained samples")
     if max(args.counts + [args.memory_readings]) > 100_000:
         parser.error("catalogues are limited to 100000 readings")
     if args.memory_readings * args.memory_samples > 5_000_000:
@@ -364,8 +372,8 @@ def main() -> int:
     actions = {
         "parser": lambda: parser_campaign(args.seed, args.mutations, args.baseline_ref),
         "concurrency": lambda: concurrent_campaign(args.seed, args.iterations),
-        "benchmark": lambda: benchmark(args.counts, args.samples, args.repeats, args.baseline_ref),
-        "memory": lambda: memory_campaign(args.memory_readings, args.memory_samples, args.baseline_ref),
+        "benchmark": lambda: benchmark(args.counts, args.samples, args.repeats, args.baseline_ref, args.history_budget),
+        "memory": lambda: memory_campaign(args.memory_readings, args.memory_samples, args.baseline_ref, args.history_budget),
     }
     for name, action in actions.items():
         if args.phase in ("all", name):

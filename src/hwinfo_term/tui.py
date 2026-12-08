@@ -87,6 +87,10 @@ COMMANDS = [
     CommandSpec("ui.toggle_chrome", "Hide or show header", "Interface", ("f2",), "Collapse or restore the title, tab, and source rows."),
     CommandSpec("ui.settings", "Monitoring and display settings", "Interface", ("f3",), "Change polling, stale timeout, history window, colour mode, ASCII, and mouse input."),
     CommandSpec("source.retry", "Retry source connection now", "Source", ("ctrl+r",), "Wake the reader's retry delay without discarding retained readings or changing source quality."),
+    CommandSpec("replay.toggle_pause", "Pause or resume session replay", "Replay", ("f4",), "Freeze recorded time for inspection, or continue playback."),
+    CommandSpec("replay.slower", "Slow down session replay", "Replay", (), "Reduce playback speed without changing the recorded observation times."),
+    CommandSpec("replay.faster", "Speed up session replay", "Replay", (), "Increase playback speed without changing the recorded observation times."),
+    CommandSpec("replay.restart", "Restart session replay", "Replay", (), "Play the recording from the beginning at the current speed, retaining the dashboard layout."),
     CommandSpec("app.quit", "Quit HWiNFOterm", "Application", ("q", "ctrl+c"), "Close the TUI and restore the terminal."),
     CommandSpec("tile.focus_next", "Focus next tile", "Tiles", ("tab",), "Move focus through visible tiles."),
     CommandSpec("tile.maximize", "Maximize or restore tile", "Tiles", ("m",), "Give the focused tile the full workspace."),
@@ -457,6 +461,8 @@ class TUIApp:
                 self._message("Source retry requested")
             else:
                 self._message("This source uses recorded session timing")
+        elif command_id.startswith("replay."):
+            self._control_replay(command_id)
         elif command_id == "cards.add":
             self.view = "cards"
             self._open_cards_editor(None)
@@ -1030,6 +1036,40 @@ class TUIApp:
             self._message(f"Removed watch: {removed.get('label', removed.get('id', 'watch'))}")
         self.overlay = None
 
+    def _control_replay(self, command_id: str) -> None:
+        if self.replay_path is None or self.store.source_mode != "replay":
+            self._message("Replay controls apply to a recorded session")
+            return
+        if command_id == "replay.restart":
+            speed = self.reader.speed
+            self.reader.stop()
+            self.store = TelemetryStore(self.config.get("history_seconds", 900), self.config.get("stale_after", 5.0), source_mode="replay")
+            self.reader = ReplayThread(self.store, self.replay_path, speed=speed, on_update=self._source_updated.set)
+            self.replay_speed = speed
+            self._sample_count = 0
+            self._source_interruption_count = 0
+            self._watch_pending.clear()
+            self.previous_frame = None
+            self.reader.start()
+            self._message(f"Replay restarted at {speed:g}×")
+        elif command_id == "replay.toggle_pause":
+            if self.reader.finished:
+                self._message("Replay ended · choose Restart to play it again")
+                return
+            paused = self.reader.toggle_pause()
+            self._message(f"Replay {'paused' if paused else 'resumed'} at {self.reader.position:g} s")
+        elif command_id in {"replay.slower", "replay.faster"}:
+            current = self.reader.speed
+            steps = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 100.0)
+            if command_id == "replay.faster":
+                speed = next((step for step in steps if step > current), steps[-1])
+            else:
+                speed = next((step for step in reversed(steps) if step < current), steps[0])
+            self.reader.set_speed(speed)
+            self.replay_speed = speed
+            self._message(f"Replay speed: {speed:g}× recorded timing")
+        self._source_updated.set()
+
     def _open_theme_editor(self) -> None:
         self.view = "theme"
         self.theme_before_edit = copy.deepcopy(self.theme_custom)
@@ -1446,6 +1486,9 @@ class TUIApp:
             return
         if key == "f3":
             self._dispatch("ui.settings")
+            return
+        if key == "f4":
+            self._dispatch("replay.toggle_pause")
             return
         if self.overlay == "settings":
             if key == "escape":
@@ -2215,18 +2258,19 @@ class TUIApp:
     def _refresh_delay(self, status: SourceStatus) -> float:
         """Refresh clocks without rebuilding static canvases on every key poll."""
         delay = 1.0
-        moving_replay = self.store.source_mode == "replay" and not getattr(self.reader, "finished", False)
+        moving_replay = (self.store.source_mode == "replay" and not getattr(self.reader, "finished", False)
+                         and not getattr(self.reader, "paused", False))
         moving_history = (self.config.get("history_x_axis") == "time"
                           and self.view in {"dashboard", "history", "recent", "cards"}
                           and (self.store.source_mode != "replay" or moving_replay))
         if moving_history or (moving_replay and self.view == "source"):
             delay = 0.25
-        if status.state in {"connected", "demo", "replay"}:
+        if status.state in {"connected", "demo", "replay"} and (self.store.source_mode != "replay" or moving_replay):
             age = self.store.source_age()
             if age is not None:
                 until_stale = self.store.stale_after - age
                 if moving_replay:
-                    until_stale /= self.replay_speed
+                    until_stale /= self.reader.speed
                 delay = min(delay, max(0.001, until_stale))
         return max(0.001, delay)
 
@@ -2238,7 +2282,7 @@ class TUIApp:
         else:
             if self.config.get("chrome_hidden"):
                 self.draw_y_offset = 0
-                self._draw_compact_chrome(canvas, width)
+                self._draw_compact_chrome(canvas, width, status)
                 page_canvas = ShiftedCanvas(canvas, -2)
                 self.draw_y_offset = -2
                 page_height = height + 4
@@ -2289,7 +2333,7 @@ class TUIApp:
         canvas.put(1, 0, hide_label, "text.inverse", "accent.primary", True)
         self._register(1, 0, len(hide_label), 1, "command", "ui.toggle_chrome")
         title = "HWiNFOterm"
-        marker = "  REPLAY · RECORDED" if self.store.source_mode == "replay" else "  SIMULATED DATA" if self.demo else "  HWiNFO SM2"
+        marker = f"  REPLAY · {self._replay_phase().upper()}" if self.store.source_mode == "replay" else "  SIMULATED DATA" if self.demo else "  HWiNFO SM2"
         if width >= 60 and self.store.source_mode == "live":
             marker = "  WINDOWS TERMINAL · HWiNFO SM2"
         title_x = 7
@@ -2334,16 +2378,29 @@ class TUIApp:
         canvas.fill(0, 2, width, " ", "text.secondary", "surface.raised")
         canvas.put(1, 2, source_text, state_colour, "surface.raised", status.state in {"stale", "unavailable"})
 
-    def _draw_compact_chrome(self, canvas: Canvas, width: int) -> None:
+    def _replay_phase(self) -> str:
+        if getattr(self.reader, "finished", False):
+            return "Ended"
+        return "Paused" if getattr(self.reader, "paused", False) else "Playing"
+
+    def _draw_compact_chrome(self, canvas: Canvas, width: int, status: SourceStatus | None = None) -> None:
+        if status is None:
+            _, status = self.store.snapshot()
         label = "SHOW"
         canvas.fill(0, 0, width, " ", "text.secondary", "surface.raised")
         canvas.put(1, 0, label, "text.inverse", "accent.primary", True)
         self._register(1, 0, len(label), 1, "command", "ui.toggle_chrome")
-        marker = "REPLAY" if self.store.source_mode == "replay" else "DEMO" if self.store.source_mode == "demo" else ""
+        marker = "REPLAY" if self.store.source_mode == "replay" else "DEMO" if self.store.source_mode == "demo" else "SM2"
+        if self.store.source_mode == "replay" and self._replay_phase() != "Playing":
+            marker += " " + self._replay_phase().upper()
+        if status.state in {"connecting", "stale", "unavailable"}:
+            marker += " " + {"connecting": "WAIT", "stale": "STALE", "unavailable": "OFFLINE"}[status.state]
+        elif self.store.source_mode == "live":
+            marker += " LIVE"
         message_x = 7
-        if marker:
-            canvas.put(message_x, 0, marker, "accent.secondary", "surface.raised", True)
-            message_x += len(marker) + 2
+        role = "status.error" if status.state == "unavailable" else "status.warning" if status.state in {"connecting", "stale"} else "accent.secondary"
+        canvas.put(message_x, 0, marker, role, "surface.raised", True)
+        message_x += len(marker) + 2
         message = self.save_error or (self.status_message if time.monotonic() < self.status_deadline else "")
         if message:
             canvas.put(message_x, 0, message, "status.warning" if self.save_error else "text.secondary", "surface.raised", max_width=width - message_x - 1)
@@ -2362,7 +2419,7 @@ class TUIApp:
         elif self.config_error:
             footer, role = self.config_error, "status.warning"
         else:
-            footer = "REPLAY · recorded values · watches disabled" if self.store.source_mode == "replay" else "Read-only HWiNFO reader" if not self.demo else "Synthetic demo values · never presented as hardware readings"
+            footer = f"REPLAY {self._replay_phase().upper()} · recorded values · watches disabled" if self.store.source_mode == "replay" else "Read-only HWiNFO reader" if not self.demo else "Synthetic demo values · never presented as hardware readings"
             role = "text.secondary"
         canvas.put(1, status_y, footer, role, "surface.raised", role != "text.secondary")
 
@@ -3790,9 +3847,20 @@ class TUIApp:
         replay = self.store.source_mode == "replay"
         title = "REPLAY · RECORDED SESSION" if replay else "SIMULATED DEMO SOURCE" if self.demo else "HWiNFO SHARED MEMORY SOURCE"
         canvas.put(1, 3, title, "accent.primary", "surface.base", True, max_width=width - 2)
-        for x, label, command in ((2, "[F3 Settings]", "ui.settings"), (18, "[Ctrl+R Retry]", "source.retry")):
+        if replay:
+            phase = self._replay_phase()
+            pause_label = "[F4 Resume]" if phase == "Paused" else "[F4 Ended]" if phase == "Ended" else "[F4 Pause]"
+            buttons = [(pause_label, "replay.toggle_pause"), ("[-]", "replay.slower"),
+                       ("[+]", "replay.faster"), ("[Restart]", "replay.restart")]
+        else:
+            buttons = [("[F3 Settings]", "ui.settings"), ("[Ctrl+R Retry]", "source.retry")]
+        x = 2
+        for label, command in buttons:
             canvas.put(x, 4, label, "accent.secondary", "surface.base", True)
             self._register(x, 4, len(label), 1, "command", command)
+            x += len(label) + 1
+        if replay:
+            canvas.put(x, 4, f"{self.reader.speed:g}×", "accent.primary", "surface.base", True, max_width=width - x - 1)
         details = [
             ("Provider", "HWiNFO Sensors · Shared Memory Support"),
             ("Mapping", "Global\\HWiNFO_SENS_SM2 (read-only)"),
@@ -3809,9 +3877,9 @@ class TUIApp:
                 ("Provider", "Recorded session · historical values"),
                 ("File", str(self.replay_path or "recorded session")),
                 ("State", f"{status.state.upper()} · {status.message}"),
-                ("Playback", "Ended" if getattr(self.reader, "finished", False) else "Playing"),
-                ("Recorded elapsed", f"{getattr(self.reader, 'elapsed', 0.0):g} s"),
-                ("Playback speed", f"{self.replay_speed:g}× recorded timing"),
+                ("Playback", self._replay_phase()),
+                ("Recorded elapsed", f"{getattr(self.reader, 'position', getattr(self.reader, 'elapsed', 0.0)):g} s"),
+                ("Playback speed", f"{self.reader.speed:g}× recorded timing"),
                 ("Readings", str(len(records))),
                 ("Samples", str(status.sample_count)),
                 ("Threshold watches", "Disabled during replay"),
@@ -3827,7 +3895,8 @@ class TUIApp:
         ])
         lines = [f"{label}: {value}" for label, value in details]
         if replay:
-            lines.extend(["", "REPLAY reads only the chosen recording. Recorded values remain historical, including after playback ends."])
+            lines.extend(["", "F4 pauses recorded time for inspection. [-]/[+] change speed. Restart replays from the beginning and keeps the workspace layout.",
+                          "REPLAY reads only the chosen recording. Recorded values remain historical, including after playback ends."])
         elif not self.demo:
             lines.extend(["", "HWiNFO remains the sensor provider. HWiNFOterm only opens the published mapping and mutex; it never changes HWiNFO settings.", "", "If unavailable: open the Sensors window, check Shared Memory Support, then wait for the next poll or press Ctrl+R."])
         self._draw_text_page(canvas, width, height, lines, "source")
@@ -3848,6 +3917,7 @@ class TUIApp:
             "Cards: N add; Enter assign; Delete remove; Ctrl+Up/Down move; Home/End first/last. Mouse: click assign, drag reorder, double-right-click remove.",
             "F2 or the fixed HIDE/SHOW button hides/restores the title, tabs, source status, and footer.",
             "F3 settings: adjust polling, stale timeout, history window, colours, ASCII, and mouse input. Ctrl+R retries the source immediately.",
+            "Replay: F4 pauses/resumes recorded time; Source has slower/faster and Restart controls. Pausing freezes chart time and source ages. Watches stay disabled.",
             "Recent chart: ,/. set 1–8 rows; ; cycles Block/Stem/Point; A toggles 1m/5m averages.",
             "History charts: Z toggles sample columns and elapsed-time bins; { / } zooms the time window. ! marks a source gap. Time bins retain min/max spikes without interpolating missing observations.",
             "Recent cards: drag the chart/readout divider to resize plot width; the bottom-right corner changes chart height. Column gutters resize all cards in that column.",

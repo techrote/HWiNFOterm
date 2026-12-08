@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import configparser
 import csv
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -13,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from email.parser import BytesParser
 from pathlib import Path
 
 
@@ -43,6 +46,37 @@ def _check_hashes(files: dict[str, bytes], hashes: object) -> None:
             raise ValueError(f"Invalid manifest hash entry: {name}")
         if len(data) != expected["bytes"] or hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(f"Portable file does not match manifest: {name}")
+
+
+def _verify_wheel(path: Path, manifest: dict[str, object]) -> dict[str, object]:
+    """Establish that the alternate installation contains the same modules."""
+    files = _archive_files(path)
+    expected = {name: entry for name, entry in manifest["modules"].items() if name.startswith("hwinfo_term/")}
+    packaged = {name: data for name, data in files.items() if name.startswith("hwinfo_term/")}
+    _check_hashes(packaged, expected)
+    metadata_paths = [name for name in files if name.endswith(".dist-info/METADATA")]
+    if len(metadata_paths) != 1:
+        raise ValueError("Wheel must identify exactly one distribution")
+    metadata = BytesParser().parsebytes(files[metadata_paths[0]])
+    if metadata.get("Name") != "hwinfo-term" or metadata.get("Version") != manifest["version"]:
+        raise ValueError("Wheel application identity differs from portable manifest")
+    if metadata.get("Requires-Python") != manifest.get("python_requires") or metadata.get_all("Requires-Dist"):
+        raise ValueError("Wheel runtime requirements differ from the standard-library portable application")
+    entrypoint_path = metadata_paths[0].removesuffix("METADATA") + "entry_points.txt"
+    entrypoints = configparser.ConfigParser(interpolation=None)
+    try:
+        entrypoints.read_string(files[entrypoint_path].decode("utf-8"))
+        command = entrypoints.get("console_scripts", "hwinfo-term", fallback="")
+    except (KeyError, configparser.Error) as exc:
+        raise ValueError("Wheel console command metadata is invalid") from exc
+    if command != "hwinfo_term.cli:main":
+        raise ValueError("Wheel console command does not launch the qualified application")
+    return {
+        "filename": path.name,
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "version": metadata["Version"],
+        "matched_application_modules": len(packaged),
+    }
 
 
 def _run_cli(command: list[str], arguments: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -98,7 +132,7 @@ def exercise_session_commands(command: list[str], cwd: Path) -> list[str]:
     return ["read_only_diagnostics", "demo_capture", "session_summary", "historical_snapshot", "csv_export"]
 
 
-def verify(path: Path) -> dict[str, object]:
+def verify(path: Path, *, wheel: Path | None = None) -> dict[str, object]:
     files = _archive_files(path, expected=EXPECTED_FILES)
     manifest = json.loads(files["manifest.json"])
     if (not isinstance(manifest, dict) or type(manifest.get("schema_version")) is not int
@@ -121,8 +155,10 @@ def verify(path: Path) -> dict[str, object]:
     if "__main__.py" not in modules or "hwinfo_term/cli.py" not in modules:
         raise ValueError("The application entry point is missing")
     _check_hashes(modules, manifest.get("modules"))
+    wheel_report = _verify_wheel(wheel, manifest) if wheel is not None else None
 
     executions = []
+    native_console = None
     with tempfile.TemporaryDirectory(prefix="HWiNFOterm qualification ") as temporary:
         root = Path(temporary)
         package = root / "Extracted app & spaces !"
@@ -157,6 +193,10 @@ def verify(path: Path) -> dict[str, object]:
             if completed.returncode or json.loads(completed.stdout).get("provider") != "simulated-demo":
                 raise ValueError(f"Windows portable launcher failed: {completed.stderr.strip()}")
             executions.append("Start-HWiNFOterm.cmd")
+            console_spec = importlib.util.spec_from_file_location("qualify_windows_console", Path(__file__).with_name("qualify_windows_console.py"))
+            console_qualifier = importlib.util.module_from_spec(console_spec)
+            console_spec.loader.exec_module(console_qualifier)
+            native_console = console_qualifier.qualify(package / "hwinfo-term.pyz")
     return {
         "result": "pass",
         "archive": path.name,
@@ -167,6 +207,8 @@ def verify(path: Path) -> dict[str, object]:
         "python": sys.version.split()[0],
         "verified_launchers": executions,
         "verified_operations": operations,
+        "verified_wheel": wheel_report,
+        "native_console": native_console,
         "live_hwinfo_qualified": False,
     }
 
@@ -175,9 +217,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--report", type=Path, help="save the execution report as JSON")
+    parser.add_argument("--wheel", type=Path, help="also verify that this wheel contains exactly the same application modules")
     args = parser.parse_args(argv)
     try:
-        report = verify(args.archive)
+        report = verify(args.archive, wheel=args.wheel)
         rendered = json.dumps(report, sort_keys=True, ensure_ascii=True, indent=2) + "\n"
         if args.report:
             args.report.write_text(rendered, encoding="utf-8")

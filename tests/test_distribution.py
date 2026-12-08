@@ -90,6 +90,14 @@ class PortableDistributionTests(unittest.TestCase):
             "read_only_diagnostics", "demo_capture", "session_summary", "historical_snapshot", "csv_export",
         })
         self.assertFalse(report["live_hwinfo_qualified"])
+        if os.name == "nt":
+            native = report["native_console"]
+            self.assertEqual(native["result"], "pass")
+            self.assertTrue(native["terminal_restored"])
+            self.assertIn("hwinfo_term.windows_input", native["loaded_application_modules"])
+            self.assertFalse(native["manual_windows_terminal_qualified"])
+        else:
+            self.assertIsNone(report["native_console"])
 
     def altered_archive(self, transform):
         with zipfile.ZipFile(self.outputs["archive"]) as archive:
@@ -143,6 +151,53 @@ class PortableDistributionTests(unittest.TestCase):
         archive = self.altered_archive(change_version)
         with self.assertRaisesRegex(ValueError, "version differs from manifest"):
             verifier.verify(archive)
+
+    def wheel_archive(self, *, transform=None):
+        manifest = json.loads(self.outputs["manifest"].read_text(encoding="utf-8"))
+        with zipfile.ZipFile(self.extracted / "hwinfo-term.pyz") as archive:
+            files = {name: archive.read(name) for name in archive.namelist() if name.startswith("hwinfo_term/")}
+        metadata_root = f"hwinfo_term-{manifest['version']}.dist-info/"
+        files[metadata_root + "METADATA"] = f"Metadata-Version: 2.1\nName: hwinfo-term\nVersion: {manifest['version']}\nRequires-Python: {manifest['python_requires']}\n\n".encode()
+        files[metadata_root + "entry_points.txt"] = b"[console_scripts]\nhwinfo-term = hwinfo_term.cli:main\n"
+        if transform is not None:
+            transform(files, metadata_root)
+        path = self.root / "candidate.whl"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, content in files.items():
+                archive.writestr(name, content)
+        return path, manifest
+
+    def test_wheel_module_parity_and_identity_are_reported(self):
+        wheel, manifest = self.wheel_archive()
+        report = verifier._verify_wheel(wheel, manifest)
+        self.assertEqual(report["sha256"], hashlib.sha256(wheel.read_bytes()).hexdigest())
+        self.assertEqual(report["matched_application_modules"], len(manifest["modules"]) - 1)
+        self.assertEqual(report["version"], manifest["version"])
+
+    def test_wheel_module_mismatch_is_rejected_before_execution(self):
+        for transform in (
+            lambda files, root: files.update({"hwinfo_term/cli.py": b"raise RuntimeError('wrong build')\n"}),
+            lambda files, root: files.pop("hwinfo_term/terminal.py"),
+            lambda files, root: files.update({"hwinfo_term/unexpected.py": b""}),
+        ):
+            with self.subTest(transform=transform):
+                wheel, _ = self.wheel_archive(transform=transform)
+                with patch.object(verifier.subprocess, "run") as run:
+                    with self.assertRaises(ValueError):
+                        verifier.verify(self.outputs["archive"], wheel=wheel)
+                run.assert_not_called()
+
+    def test_wheel_metadata_cannot_redirect_the_command_or_add_runtime_dependencies(self):
+        changes = (
+            lambda files, root: files.update({root + "entry_points.txt": b"[console_scripts]\nhwinfo-term = another_package.cli:main\n"}),
+            lambda files, root: files.update({root + "METADATA": files[root + "METADATA"].replace(b"Name: hwinfo-term", b"Name: unrelated")}),
+            lambda files, root: files.update({root + "METADATA": files[root + "METADATA"].replace(b"\n\n", b"\nRequires-Dist: unexpected-runtime\n\n")}),
+        )
+        for change in changes:
+            with self.subTest(change=change):
+                wheel, manifest = self.wheel_archive(transform=change)
+                with self.assertRaises(ValueError):
+                    verifier._verify_wheel(wheel, manifest)
 
     def test_unknown_or_dirty_source_cannot_claim_a_clean_release(self):
         for source in (

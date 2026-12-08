@@ -453,6 +453,40 @@ class ReplayClockTests(unittest.TestCase):
         self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70)])
         self.assertEqual(self.store.source_age(), 3)
 
+    def test_initial_error_then_nonfresh_read_returns_to_waiting_without_accepting_values(self):
+        self.store.source_error("recorded access failure")
+        self.elapsed = 1
+        self.store.ingest(frame(1, reading(value=99)), recorded_fresh=False)
+        rows, status = self.store.snapshot()
+        self.assertEqual(rows, {})
+        self.assertEqual(status.state, "replay")
+        self.assertIn("waiting", status.message)
+        self.assertNotIn("access failure", status.message)
+        self.assertEqual(status.sample_count, 0)
+        self.assertIsNone(self.store.source_age())
+        self.store.complete_replay()
+        self.assertNotIn("unavailable", self.store.status.message)
+
+    def test_initial_explicit_stale_survives_error_then_nonfresh_recovery(self):
+        self.store.source_stale("recorded provider was already stale")
+        self.store.source_error("recorded access failure")
+        self.elapsed = 1
+        self.store.ingest(frame(1, reading(value=99)), recorded_fresh=False)
+        rows, status = self.store.snapshot()
+        self.assertEqual(rows, {})
+        self.assertEqual(status.state, "stale")
+        self.assertEqual(status.message, "recorded provider was already stale")
+        self.store.complete_replay()
+        self.assertIn("stale", self.store.status.message)
+
+    def test_initial_nonfresh_reads_do_not_replace_an_explicit_stale_state(self):
+        self.store.source_stale("")
+        for elapsed in (0, 1, 100):
+            self.elapsed = elapsed
+            self.store.ingest(frame(1, reading()), recorded_fresh=False)
+            self.assertEqual(self.store.snapshot()[1].state, "stale")
+        self.assertEqual(self.store.status.sample_count, 0)
+
     def test_explicit_stale_needs_a_fresh_observation_to_recover(self):
         snap = frame(1, reading())
         self.store.ingest(snap, recorded_fresh=True)
