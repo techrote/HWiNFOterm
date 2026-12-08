@@ -138,5 +138,21 @@ counts, or observer notifications. History queries return empty lists. The
 consumer can additionally use `max_retired_records=0` to discard removed reading
 metadata immediately when no pinned chart needs it.
 
+`store.source_status()` returns an independent status copy with the same
+freshness and expiry maintenance as `snapshot()`, without constructing a copied
+sensor catalogue. A headless consumer that only needs source state can use this
+method to avoid allocating and discarding a full set of display records.
+
 This mode does not change the ordinary dashboard's 250,000-sample default, and
 it does not suppress observations written separately to a recording file.
+
+[A controlled comparison](evidence/telemetry-history-disabled-2026-12-08.json)
+used the same 1,000-reading, 1,900-observation fixture described above. Clean
+candidate `1c784c753371abc159486c0104f60100444a1f0f` retained no numeric history
+and 2,522,368 bytes of traced Python allocations; the preceding integrated model
+at `37383f0d5da4e1616bab787d3014e65b8aed865d` retained 250,000 samples and
+22,869,712 bytes. Current reading records were still retained. This is about
+89% less traced retained allocation for that fixture, with the same exclusions
+as the budget experiment. The report's timings include allocation tracing;
+they do not measure recording throughput, disk I/O, native provider performance,
+or whole-process memory.

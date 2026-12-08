@@ -190,6 +190,48 @@ class HistoryDisabledTests(unittest.TestCase):
         self.assertEqual(self.store.quality(rows["cpu:1"]), "stale")
         self.assertEqual(self.store.history_sample_count, 0)
 
+    def test_status_only_read_returns_an_independent_copy_without_copying_sensor_records(self):
+        self.store.ingest(frame(1, reading()))
+        with patch("hwinfo_term.model.SensorRecord", side_effect=AssertionError("catalogue copy was requested")):
+            status = self.store.source_status()
+        self.assertEqual(status.state, "connected")
+        self.assertEqual(status.sample_count, 1)
+        status.state = "caller edited"
+        status.notification_error = "caller edited"
+        self.assertEqual(self.store.source_status().state, "connected")
+        self.assertIsNone(self.store.source_status().notification_error)
+
+    def test_status_only_read_refreshes_staleness_and_expires_removed_records(self):
+        store = TelemetryStore(history_seconds=30, monotonic_clock=lambda: self.clock, wall_clock=lambda: self.wall)
+        store.ingest(frame(1, reading(1), reading(2)))
+        self.advance(1)
+        store.ingest(frame(2, reading(1)))
+        self.advance(5)
+        status = store.source_status()
+        self.assertEqual(status.state, "stale")
+        self.assertEqual(status.interruption_count, 1)
+        self.assertEqual(status, store.snapshot()[1])
+        self.advance(30)
+        self.assertEqual(store.source_status().state, "stale")
+        self.assertEqual(store.retired_record_count, 0)
+        self.assertEqual(store.history_sample_count, 0)
+        self.assertEqual(set(store.records), {"cpu:1"})
+
+    def test_status_only_read_keeps_final_replay_quality_and_observer_diagnostic(self):
+        self.store.set_source_mode("replay")
+        self.store.ingest(frame(1, reading()), recorded_fresh=True)
+        self.store.source_error("recorded offline")
+        def broken_observer():
+            raise RuntimeError("observer failure")
+        self.store.notify_update(broken_observer)
+        self.store.complete_replay()
+        self.advance(100)
+        status = self.store.source_status()
+        self.assertEqual(status.state, "replay_complete")
+        self.assertIn("recorded offline", status.message)
+        self.assertIn("RuntimeError", status.notification_error)
+        self.assertEqual(status, self.store.snapshot()[1])
+
 
 class HistoryRetentionTests(unittest.TestCase):
     def test_default_resource_bounds_are_explicit(self):

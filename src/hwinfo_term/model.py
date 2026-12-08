@@ -461,16 +461,31 @@ class TelemetryStore:
     def snapshot(self) -> tuple[dict[str, SensorRecord], SourceStatus]:
         now, clock = self._wall_clock(), self._clock()
         with self.lock:
-            self._refresh_stale_locked(now, clock)
-            # Monotonic ages keep the age ceiling effective when no source
-            # updates arrive, without interpreting injected historical epochs
-            # as wall-clock time at the caller's current instant.
-            self._maintain_locked(None, clock)
+            self._refresh_for_read_locked(now, clock)
             rows = {
                 key: SensorRecord(record.reading, record.value, record.observed_at, deque(), record.observed_monotonic)
                 for key, record in self.records.items()
             }
             return rows, replace(self.status)
+
+    def source_status(self) -> SourceStatus:
+        """Copy current source status without materializing a reading catalogue.
+
+        Freshness and retention maintenance are identical to ``snapshot()``.
+        The returned mutable dataclass is independent of the store, so a
+        headless consumer can inspect it without sharing internal state.
+        """
+        now, clock = self._wall_clock(), self._clock()
+        with self.lock:
+            self._refresh_for_read_locked(now, clock)
+            return replace(self.status)
+
+    def _refresh_for_read_locked(self, now: float, clock: float) -> None:
+        self._refresh_stale_locked(now, clock)
+        # Monotonic ages keep the age ceiling effective when no source
+        # updates arrive, without interpreting injected historical epochs
+        # as wall-clock time at the caller's current instant.
+        self._maintain_locked(None, clock)
 
     def history_for(self, key: str) -> list[tuple[float, float]]:
         with self.lock:

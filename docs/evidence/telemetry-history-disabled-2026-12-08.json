@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "source_commit": "1c784c753371abc159486c0104f60100444a1f0f",
+  "worktree_dirty": false,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "phases": {
+    "memory": {
+      "result": "pass",
+      "readings": 1000,
+      "input_samples_per_reading": 1900,
+      "baseline_ref": "37383f0",
+      "candidate_history_budget": 0,
+      "rows": [
+        {
+          "implementation": "candidate",
+          "retained_samples": 0,
+          "current_bytes": 2522368,
+          "peak_bytes": 2548560,
+          "elapsed_seconds": 0.38,
+          "within_declared_budget": true
+        },
+        {
+          "implementation": "baseline",
+          "retained_samples": 250000,
+          "current_bytes": 22869712,
+          "peak_bytes": 22895904,
+          "elapsed_seconds": 8.54,
+          "within_declared_budget": true
+        }
+      ],
+      "measurement": "tracemalloc Python allocations while filling history; shared immutable fixture Reading objects excluded"
+    }
+  },
+  "result": "pass"
+}
