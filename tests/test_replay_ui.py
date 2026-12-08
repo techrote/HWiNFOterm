@@ -76,6 +76,15 @@ class ReplayUITests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "separate sources"):
             TUIApp(self.path, deepcopy(DEFAULT_CONFIG), demo=True, replay_path=self.recording)
 
+    def test_source_diagnostic_exposes_observer_failure_without_losing_values(self):
+        self.app.store.notify_update(Mock(side_effect=RuntimeError("observer failure")))
+        records, status = self.app.store.snapshot()
+        canvas = Canvas(120, 40)
+        self.app._draw_source_page(canvas, 120, 40, records, status)
+        self.assertIn("Update callback failed: RuntimeError", screen(canvas))
+        self.assertEqual(self.app.store.quality(records["demo:cpu_load"]), "historical")
+        self.assertNotEqual(self.app._current_value(records["demo:cpu_load"]), "OFFLINE")
+
 
 if __name__ == "__main__":
     unittest.main()

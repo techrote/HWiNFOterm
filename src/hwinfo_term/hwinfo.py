@@ -7,6 +7,7 @@ import math
 import os
 import struct
 from dataclasses import dataclass
+from typing import Callable
 
 
 MAPPING_NAME = "Global\\HWiNFO_SENS_SM2"
@@ -39,10 +40,11 @@ READING_KINDS = {
 class SharedMemoryError(RuntimeError):
     """A recoverable HWiNFO connection or mapping error."""
 
-    def __init__(self, message: str, *, reason: str = "unavailable", windows_error: int | None = None):
+    def __init__(self, message: str, *, reason: str = "unavailable", windows_error: int | None = None, poll_time: int | None = None):
         super().__init__(message)
         self.reason = reason
         self.windows_error = windows_error
+        self.poll_time = poll_time
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +67,40 @@ class Reading:
 class Snapshot:
     poll_time: int
     readings: dict[str, Reading]
+
+
+class ReadRecoveryGuard:
+    """Per-consumer recovery after an interrupted publisher update.
+
+    A mutex abandoned by its owning thread says nothing about whether that
+    thread finished updating every sensor row. Keep the untrusted poll token
+    quarantined until the provider publishes a different token. Tokens are
+    compared as identities, without assuming an epoch or numeric ordering.
+    """
+
+    def __init__(self):
+        self.waiting_for_new_poll = False
+        self.blocked_poll_time: int | None = None
+
+    def read(self, reader: Callable[[], Snapshot]) -> Snapshot:
+        try:
+            snapshot = reader()
+        except SharedMemoryError as exc:
+            if exc.reason == "abandoned_mutex":
+                self.waiting_for_new_poll = True
+                self.blocked_poll_time = exc.poll_time
+            raise
+        if self.waiting_for_new_poll:
+            if self.blocked_poll_time is None:
+                self.blocked_poll_time = snapshot.poll_time
+            if snapshot.poll_time == self.blocked_poll_time:
+                raise SharedMemoryError(
+                    "Waiting for a new HWiNFO provider poll after an abandoned mutex",
+                    reason="waiting_for_poll", poll_time=snapshot.poll_time,
+                )
+            self.waiting_for_new_poll = False
+            self.blocked_poll_time = None
+        return snapshot
 
 
 def _text(data: bytes, start: int, length: int, encoding: str | None = None) -> str:
@@ -227,6 +263,7 @@ def read_snapshot(timeout_ms: int = 300) -> Snapshot:
     mapping = None
     view = None
     acquired = False
+    abandoned = False
     try:
         mutex = kernel.OpenMutexW(0x00100001, False, MUTEX_NAME)  # SYNCHRONIZE | MUTEX_MODIFY_STATE
         if not mutex:
@@ -238,6 +275,7 @@ def read_snapshot(timeout_ms: int = 300) -> Snapshot:
         if wait_result not in (0x00000000, 0x00000080):  # WAIT_OBJECT_0 / WAIT_ABANDONED
             raise SharedMemoryError("Timed out waiting for a consistent HWiNFO snapshot", reason="busy")
         acquired = True
+        abandoned = wait_result == 0x00000080
 
         mapping = kernel.OpenFileMappingW(0x0004, False, MAPPING_NAME)  # FILE_MAP_READ
         if not mapping:
@@ -252,7 +290,13 @@ def read_snapshot(timeout_ms: int = 300) -> Snapshot:
             code = ctypes.get_last_error()
             raise SharedMemoryError(f"Could not map the HWiNFO header (Windows error {code})", reason="windows_api", windows_error=code)
         header_copy = ctypes.string_at(view, header_map_size)
-        required_size = _layout(header_copy)[-1]
+        layout = _layout(header_copy)
+        required_size = layout[-1]
+        if abandoned:
+            raise SharedMemoryError(
+                "HWiNFO mutex was abandoned during an update; waiting for a new provider poll",
+                reason="abandoned_mutex", poll_time=layout[0],
+            )
         kernel.UnmapViewOfFile(view)
         view = None
 
@@ -261,8 +305,16 @@ def read_snapshot(timeout_ms: int = 300) -> Snapshot:
             code = ctypes.get_last_error()
             raise SharedMemoryError(f"Could not map HWiNFO sensor readings (Windows error {code})", reason="windows_api", windows_error=code)
         copied = ctypes.string_at(view, required_size)
+    except SharedMemoryError as exc:
+        if abandoned and exc.reason != "abandoned_mutex":
+            raise SharedMemoryError(
+                f"HWiNFO mutex was abandoned; the interrupted header is unavailable: {exc}",
+                reason="abandoned_mutex", windows_error=exc.windows_error,
+            ) from exc
+        raise
     except OSError as exc:
-        raise SharedMemoryError(f"Windows shared-memory call failed: {exc}", reason="windows_api", windows_error=getattr(exc, "winerror", None)) from exc
+        reason = "abandoned_mutex" if abandoned else "windows_api"
+        raise SharedMemoryError(f"Windows shared-memory call failed: {exc}", reason=reason, windows_error=getattr(exc, "winerror", None)) from exc
     finally:
         if view:
             kernel.UnmapViewOfFile(view)

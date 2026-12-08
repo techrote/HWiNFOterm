@@ -32,6 +32,7 @@ class WindowsTerminalIntegrationTests(unittest.TestCase):
         # even though the child is attached to ConPTY. Bind the child to its own
         # console devices before constructing Python's standard streams. Both
         # CRT descriptors and GetStdHandle must describe that same console.
+        # GetConsoleMode requires read access even for an output handle.
         prefix = textwrap.dedent('''\
             import ctypes
             import msvcrt
@@ -42,9 +43,9 @@ class WindowsTerminalIntegrationTests(unittest.TestCase):
             kernel.SetStdHandle.argtypes = [w.DWORD, w.HANDLE]
             kernel.SetStdHandle.restype = w.BOOL
             for descriptor, device, flags, standard in (
-                (0, "CONIN$", os.O_RDONLY | os.O_BINARY, 0xFFFFFFF6),
-                (1, "CONOUT$", os.O_WRONLY | os.O_BINARY, 0xFFFFFFF5),
-                (2, "CONOUT$", os.O_WRONLY | os.O_BINARY, 0xFFFFFFF4),
+                (0, "CONIN$", os.O_RDWR | os.O_BINARY, 0xFFFFFFF6),
+                (1, "CONOUT$", os.O_RDWR | os.O_BINARY, 0xFFFFFFF5),
+                (2, "CONOUT$", os.O_RDWR | os.O_BINARY, 0xFFFFFFF4),
             ):
                 opened = os.open(device, flags)
                 try:
@@ -127,11 +128,11 @@ class WindowsTerminalIntegrationTests(unittest.TestCase):
             print("HWINFOTERM_INPUT_DONE", flush=True)
         ''')
         console.wait_for("HWINFOTERM_INPUT_READY")
-        console.send("\u00e0M\u6e29\u5ea6\x1b[C\r")
+        console.send("\u00e0M\u6e29\u5ea6\U0001f525\x1b[C\r")
         console.wait_for("HWINFOTERM_INPUT_DONE")
         self.assertEqual(console.wait(), 0)
         events = json.loads(self.result.read_text(encoding="utf-8"))
-        self.assertEqual("".join(event["text"] for event in events if event["kind"] == "text"), "àM温度")
+        self.assertEqual("".join(event["text"] for event in events if event["kind"] == "text"), "àM温度🔥")
         self.assertEqual([event["key"] for event in events if event["kind"] == "key"], ["right", "enter"])
 
 

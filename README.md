@@ -12,7 +12,7 @@ Install Python 3.11 or newer, extract or clone this project, and open PowerShell
 
 The launcher runs directly from this checkout with no pip installation, internet access or administrator rights. It prefers a usable local `.venv`, then tries the Windows Python launcher and `python`. To preview without HWiNFO, append `--demo`. On any supported platform, `python hwinfo-term.py --demo` starts the same application.
 
-If you prefer an installed `hwinfo-term` command, the optional `.\setup.ps1` creates a virtual environment and installs the package. That installation may need internet access for Python build tools; direct launch and the portable package do not.
+If you prefer an installed `hwinfo-term` command, the optional `.\setup.ps1` creates a virtual environment and installs the package. To choose the interpreter for a new environment, use `.\setup.ps1 -Python "C:\Path\To\Python\python.exe"`; an existing usable `.venv` is reused. That installation may need internet access for Python build tools; direct launch and the portable package do not.
 
 Before starting HWiNFOterm, open HWiNFO's Sensors window and enable **Shared Memory Support**. The TUI starts in live HWiNFO mode. If the mapping is absent, inactive, or stops updating, it reports that state; it never fills the dashboard with synthetic readings unless `--demo` was explicitly requested.
 

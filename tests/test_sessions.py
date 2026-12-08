@@ -291,6 +291,25 @@ class CaptureTimingTests(unittest.TestCase):
         self.assertEqual(result.fresh_samples, 1)
         self.assertEqual(inspect_session(self.path).fresh_samples, 1)
 
+    def test_abandoned_provider_poll_stays_quarantined_until_a_new_poll(self):
+        readings = iter([
+            SharedMemoryError("publisher interrupted", reason="abandoned_mutex", poll_time=7),
+            snapshot(7, 999.0),
+            snapshot(8, 72.0),
+        ])
+
+        def read():
+            result = next(readings)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        result = capture_session(self.path, read, interval=0.25, samples=3)
+        self.assertEqual((result.attempts, result.errors, result.snapshots), (3, 2, 1))
+        with SessionReader(self.path) as reader:
+            snapshots = [event.snapshot for event in reader if event.snapshot is not None]
+        self.assertEqual(snapshots, [snapshot(8, 72.0)])
+
     def test_duration_uses_monotonic_deadline_without_an_extra_read(self):
         result = capture_session(self.path, snapshot, interval=0.25, duration=0.6)
         self.assertEqual(result.attempts, 3)
@@ -392,6 +411,36 @@ class ReplayTests(unittest.TestCase):
         rows, status = store.snapshot()
         self.assertEqual(status.state, "replay_complete")
         self.assertEqual(store.quality(next(iter(rows.values()))), "unavailable")
+
+    def test_recorded_stale_tail_remains_stale_after_replay_finishes(self):
+        with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:
+            writer.snapshot(snapshot(), 0.0, 1_700_000_000.0, "connected", True)
+            writer.snapshot(snapshot(), 1.0, 1_700_000_001.0, "stale", False)
+            writer.finish(1.1, "complete")
+        store, _ = self.run_replay(100.0)
+        rows, status = store.snapshot()
+        self.assertEqual(status.state, "replay_complete")
+        self.assertEqual(store.quality(next(iter(rows.values()))), "stale")
+
+    def test_long_final_gap_becomes_stale_without_intermediate_display_refreshes(self):
+        with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:
+            writer.snapshot(snapshot(), 0.0, 1_700_000_000.0, "connected", True)
+            writer.finish(10.0, "complete")
+        store, _ = self.run_replay(100.0)
+        rows, _ = store.snapshot()
+        self.assertEqual(store.quality(next(iter(rows.values()))), "stale")
+        self.assertEqual(store.source_age(), 10.0)
+
+    def test_filtered_recorded_freshness_preserves_unchanged_selected_observations(self):
+        with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0, created_at=1_700_000_000.0) as writer:
+            for elapsed in (0.0, 1.0, 2.0):
+                writer.snapshot(snapshot(), elapsed, 1_700_000_000.0 + elapsed, "connected", True)
+            writer.finish(2.0, "complete")
+        store, _ = self.run_replay(100.0)
+        rows, status = store.snapshot()
+        self.assertEqual(status.sample_count, 3)
+        self.assertEqual(len(store.history_for(next(iter(rows)))), 3)
+        self.assertEqual(store.source_age(), 0.0)
 
     def test_stop_interrupts_a_long_recorded_gap_before_ingesting_it(self):
         with SessionWriter(self.path, "HWiNFO-SM2", 1.0, 5.0) as writer:

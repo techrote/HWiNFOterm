@@ -57,6 +57,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "mouse": True,
     "colour_mode": "auto",
     "watches": [],
+    "watch_index": 0,
     "events": [],
 }
 
@@ -389,4 +390,8 @@ def save_config(state_dir: Path, config: dict[str, Any]) -> None:
             _replace_bytes(path.with_suffix(".json.bak"), previous)
     except (OSError, UnicodeError, TypeError, ValueError, RecursionError):
         pass
-    _replace_bytes(path, document.encode("utf-8"))
+    # JSON permits escaped surrogate code points. A damaged imported label can
+    # therefore survive loading even though it cannot be encoded literally as
+    # UTF-8. Escape just those code points so unrelated settings remain savable;
+    # ordinary Unicode labels stay human-readable and no data is substituted.
+    _replace_bytes(path, document.encode("utf-8", errors="backslashreplace"))

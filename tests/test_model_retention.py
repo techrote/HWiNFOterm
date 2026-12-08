@@ -355,7 +355,9 @@ class SourceProvenanceTests(unittest.TestCase):
     def test_replay_end_freezes_chart_window_and_historical_values(self):
         store = TelemetryStore(source_mode="replay", history_seconds=30)
         store.ingest(frame(1, reading()), observed_at=100, monotonic_at=10)
-        with patch("hwinfo_term.model.time.monotonic", return_value=11):
+        with patch("hwinfo_term.model.time.monotonic", return_value=11), patch(
+            "hwinfo_term.model.time.time", return_value=101
+        ):
             store.complete_replay()
         with patch("hwinfo_term.model.time.time", return_value=9000), patch(
             "hwinfo_term.model.time.monotonic", return_value=9000
@@ -412,6 +414,67 @@ class ReplayClockTests(unittest.TestCase):
             self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70), (1030, 71)])
             self.assertEqual(self.store.source_age(), 0)
 
+    def test_long_final_idle_interval_remains_stale_without_any_ui_frame(self):
+        self.store.ingest(frame(1, reading()))
+        self.elapsed = 6
+        self.store.complete_replay()
+        self.assertEqual(self.store.status.state, "replay_complete")
+        self.assertIn("stale", self.store.status.message)
+        self.assertEqual(self.store.quality(self.store.records["cpu:1"]), "stale")
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [])
+
+    def test_explicit_recorded_stale_is_distinct_from_offline_even_at_eof(self):
+        self.store.ingest(frame(1, reading()))
+        self.elapsed = 1
+        self.store.source_stale("REPLAY: recorded provider was stale")
+        self.assertEqual(self.store.status.state, "stale")
+        self.assertEqual(self.store.snapshot()[1].message, "REPLAY: recorded provider was stale")
+        self.assertEqual(self.store.quality(self.store.records["cpu:1"]), "stale")
+        self.store.complete_replay()
+        self.elapsed = 999
+        self.assertEqual(self.store.quality(self.store.records["cpu:1"]), "stale")
+
+    def test_fresh_filtered_recording_updates_even_with_identical_token_and_values(self):
+        snap = frame(1, reading())
+        self.store.ingest(snap, recorded_fresh=True)
+        self.elapsed = 3
+        self.assertTrue(self.store.ingest(snap, recorded_fresh=True))
+        self.assertEqual(self.store.status.sample_count, 2)
+        self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70), (1003, 70)])
+        self.assertEqual(self.store.source_age(), 0)
+        self.assertEqual(self.store.quality(self.store.records["cpu:1"]), "historical")
+
+    def test_recorded_nonfresh_event_does_not_advance_history_or_accept_changed_values(self):
+        self.store.ingest(frame(1, reading()), recorded_fresh=True)
+        self.elapsed = 3
+        self.assertFalse(self.store.ingest(frame(2, reading(value=99)), recorded_fresh=False))
+        self.assertEqual(self.store.status.sample_count, 1)
+        self.assertEqual(self.store.records["cpu:1"].value, 70)
+        self.assertEqual(self.store.history_for("cpu:1"), [(1000, 70)])
+        self.assertEqual(self.store.source_age(), 3)
+
+    def test_explicit_stale_needs_a_fresh_observation_to_recover(self):
+        snap = frame(1, reading())
+        self.store.ingest(snap, recorded_fresh=True)
+        self.store.source_stale("recorded stale")
+        self.elapsed = 1
+        self.store.ingest(snap, recorded_fresh=False)
+        self.assertEqual(self.store.quality(self.store.records["cpu:1"]), "stale")
+        self.elapsed = 2
+        self.store.ingest(snap, recorded_fresh=True)
+        self.assertEqual(self.store.status.state, "replay")
+        self.assertEqual(self.store.quality(self.store.records["cpu:1"]), "historical")
+        self.assertEqual(self.store.continuous_history_for("cpu:1"), [(1002, 70)])
+        self.assertEqual(self.store.history_segments_for("cpu:1"), [[(1000, 70)], [(1002, 70)]])
+
+    def test_recorded_fresh_override_is_replay_only_and_strictly_boolean(self):
+        with self.assertRaisesRegex(ValueError, "replay source"):
+            TelemetryStore().ingest(frame(1, reading()), recorded_fresh=True)
+        for value in (0, 1, "false"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "boolean"):
+                self.store.ingest(frame(1, reading()), recorded_fresh=value)
+        self.assertEqual(self.store.status.sample_count, 0)
+
     def test_virtual_stale_gap_and_age_pruning_are_preserved_at_any_playback_speed(self):
         self.store.ingest(frame(1, reading()))
         self.elapsed = 6
@@ -453,6 +516,37 @@ class ReplayClockTests(unittest.TestCase):
 
 
 class PollLifecycleTests(unittest.TestCase):
+    def test_abandoned_provider_recovery_cannot_publish_partial_rows_with_same_token(self):
+        store = TelemetryStore()
+        complete = threading.Event()
+        observations = []
+        reader = ReaderThread(store, interval=0.25)
+        def notify():
+            records, status = store.snapshot()
+            observations.append((status.state, records["cpu:1"].value, status.sample_count))
+            if len(observations) == 5:
+                reader.stop()
+                complete.set()
+            else:
+                reader.retry_now()
+        reader.on_update = notify
+        sequence = [
+            frame(1, reading(value=70)),
+            SharedMemoryError("publisher crashed while updating", reason="abandoned_mutex", poll_time=2),
+            frame(2, reading(value=999)), frame(2, reading(value=888)), frame(3, reading(value=71)),
+        ]
+        with patch("hwinfo_term.model.read_snapshot", side_effect=sequence):
+            reader.start()
+            try:
+                self.assertTrue(complete.wait(2))
+            finally:
+                reader.stop()
+        self.assertEqual(observations, [
+            ("connected", 70, 1), ("unavailable", 70, 1), ("unavailable", 70, 1),
+            ("unavailable", 70, 1), ("connected", 71, 2),
+        ])
+        self.assertEqual([value for _, value in store.history_for("cpu:1")], [70, 71])
+
     def test_failed_observer_is_visible_without_mislabeling_valid_telemetry(self):
         store = TelemetryStore()
         store.ingest(frame(1, reading()))

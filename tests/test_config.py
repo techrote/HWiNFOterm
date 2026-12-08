@@ -9,6 +9,14 @@ from hwinfo_term.config import DEFAULT_CONFIG, TILES, load_config, normalize, sa
 
 
 class ConfigNormalizationTests(unittest.TestCase):
+    def test_invalid_watch_selection_normalizes_idempotently(self):
+        for value in (None, [], {}, "not an index"):
+            with self.subTest(value=value):
+                config, _ = normalize({"version": 1, "watch_index": value})
+                again, _ = normalize(config)
+                self.assertEqual(config["watch_index"], 0)
+                self.assertEqual(again, config)
+
     def test_invalid_colour_mode_uses_default_without_crashing(self):
         for value in ([], {}, None, 7):
             with self.subTest(value=value):
@@ -96,6 +104,21 @@ class ConfigStorageTests(unittest.TestCase):
         self.assertIn("backup", error.lower())
         self.assertEqual(self.path.read_text(encoding="utf-8"), "{broken")
         self.assertEqual(self.backup.read_text(encoding="utf-8"), backup_text)
+
+    def test_escaped_surrogate_in_imported_labels_does_not_poison_future_saves(self):
+        config = deepcopy(DEFAULT_CONFIG)
+        config["filter_text"] = "CPU 温度 \ud800"
+        save_config(self.state_dir, config)
+        first = self.path.read_bytes()
+        self.assertIn("温度".encode("utf-8"), first)
+        self.assertIn(b"\\ud800", first)
+        self.assertEqual(json.loads(first)["filter_text"], config["filter_text"])
+        restored, _ = load_config(self.state_dir)
+        self.assertEqual(restored["filter_text"], config["filter_text"])
+        restored["pinned"] = ["cpu"]
+        save_config(self.state_dir, restored)
+        self.assertEqual(self.backup.read_bytes(), first)
+        self.assertEqual(load_config(self.state_dir)[0]["pinned"], ["cpu"])
 
     def test_missing_or_wrong_root_primary_recovers_backup(self):
         self.backup.write_text('{"version": 1, "pinned": ["cpu"]}', encoding="utf-8")

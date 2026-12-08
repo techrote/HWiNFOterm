@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param()
+param(
+    [string]$Python
+)
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -23,7 +25,8 @@ try {
         # Respect an explicitly selected PATH interpreter (including CI's
         # setup-python version). Resolve launchers to their actual executable
         # before invoking venv; an exit code alone is not a sufficient probe.
-        foreach ($Candidate in @("python", "py", "python3")) {
+        $Candidates = if ($Python) { @($Python) } else { @("python", "py", "python3") }
+        foreach ($Candidate in $Candidates) {
             $Command = Get-Command $Candidate -CommandType Application -ErrorAction SilentlyContinue
             if (-not $Command) { continue }
             try {
@@ -44,6 +47,9 @@ try {
             catch { continue }
         }
         if (-not $PythonExecutable) {
+            if ($Python) {
+                throw "The selected interpreter '$Python' is not a working native Windows Python 3.11 or newer."
+            }
             throw "A native Windows Python 3.11 or newer is required. Install Python with its launcher, then run setup again."
         }
         Write-Host "Creating .venv with $PythonExecutable"

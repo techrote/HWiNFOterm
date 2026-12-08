@@ -43,12 +43,14 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: powershell
         run: |
-          .\setup.ps1
+          .\setup.ps1 -Python (Join-Path $env:pythonLocation "python.exe")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path -LiteralPath .venv\Scripts\python.exe -PathType Leaf)) {
             throw "Setup did not produce the promised virtual-environment interpreter."
           }
           .\.venv\Scripts\python.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python.exe -c "import sys; assert '.'.join(map(str, sys.version_info[:2])) == '${{ matrix.python }}', sys.version"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\Start-HWiNFOterm.cmd --demo --once --json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

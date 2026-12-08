@@ -7,6 +7,7 @@ import datetime as dt
 import math
 import shutil
 import sys
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -208,10 +209,12 @@ class TUIApp:
             source_mode="replay" if self.replay_path is not None else "demo" if demo else "live",
         )
         self.store.set_limits(config.get("history_seconds", 900), config.get("stale_after", 5.0))
+        self._source_updated = threading.Event()
         if self.replay_path is not None:
-            self.reader = ReplayThread(self.store, self.replay_path, speed=replay_speed)
+            self.reader = ReplayThread(self.store, self.replay_path, speed=replay_speed, on_update=self._source_updated.set)
         else:
-            self.reader = DemoThread(self.store, config.get("poll_interval", 0.75)) if demo else ReaderThread(self.store, config.get("poll_interval", 0.75))
+            source = DemoThread if demo else ReaderThread
+            self.reader = source(self.store, config.get("poll_interval", 0.75), on_update=self._source_updated.set)
         self.view = "dashboard"
         self.overlay: str | None = None
         self.overlay_query = ""
@@ -1287,6 +1290,9 @@ class TUIApp:
             if self.mouse_enabled:
                 self._handle_mouse(event)
             return
+        if event.kind == "paste":
+            self._handle_paste(event.text, event.truncated)
+            return
         if event.kind == "text":
             self._handle_text(event.text)
             return
@@ -1380,6 +1386,40 @@ class TUIApp:
             self._dispatch("watch.toggle_enabled")
         else:
             self._dispatch_by_key(value.lower())
+
+    def _handle_paste(self, text: str, truncated: bool = False) -> None:
+        """Insert plain text only into a deliberately opened editing field."""
+        if truncated:
+            self._message("Paste exceeds 16,384 characters; no text was inserted", 5)
+            return
+        value = _safe_text(text)
+        if self.overlay in {"palette", "filter", "cards_edit"}:
+            self.overlay_query = (self.overlay_query + value)[:128]
+            self.overlay_index = 0
+            self.cards_candidate_index = 0
+        elif self.overlay == "history_group_name":
+            self.overlay_query = (self.overlay_query + value)[:32]
+        elif self.overlay == "theme_hex":
+            colour = value.strip().removeprefix("#")
+            if len(colour) == 6 and all(char in "0123456789abcdefABCDEF" for char in colour):
+                self.theme_colour_draft = "#" + colour
+            else:
+                self._message("Paste a six-digit hex colour, with or without #")
+        elif self.overlay == "watch_form" or (self.overlay == "settings" and SETTINGS_FIELDS[self.settings_index][0] in NUMERIC_SETTINGS):
+            number_text = value.strip()
+            try:
+                if len(number_text) > 24 or not math.isfinite(float(number_text)):
+                    raise ValueError
+            except (ValueError, OverflowError):
+                self._message("Paste a finite numeric value into this field")
+                return
+            if self.overlay == "watch_form" and self.watch_form is not None:
+                self.watch_form["fields"][self.watch_form_field] = number_text
+            elif self.settings_draft is not None:
+                self.settings_draft[SETTINGS_FIELDS[self.settings_index][0]] = number_text
+                self.settings_editing = True
+        else:
+            self._message("Pasted text is accepted only in an editing field")
 
     def _handle_key(self, key: str, event: Event) -> None:
         if key in {"ctrl+c", "ctrl+d"}:
@@ -2105,6 +2145,8 @@ class TUIApp:
         try:
             with TerminalSession(mouse=self.mouse_enabled) as terminal:
                 self._terminal_session = terminal
+                dirty = True
+                refresh_at = 0.0
                 while not self.quit_requested:
                     width, height = shutil.get_terminal_size((120, 40))
                     width = max(1, width)
@@ -2113,54 +2155,24 @@ class TUIApp:
                         sys.stdout.write("\x1b[2J")
                         self.previous_frame = None
                         self.previous_size = (width, height)
-                    records, status = self.store.snapshot()
-                    self._check_watches(records, status)
-                    canvas = Canvas(width, height, self.ascii_only)
-                    self.hits = []
-                    if width < 40 or height < 10:
-                        self._draw_resize_prompt(canvas, width, height)
-                    else:
-                        if self.config.get("chrome_hidden"):
-                            self.draw_y_offset = 0
-                            self._draw_compact_chrome(canvas, width)
-                            page_canvas = ShiftedCanvas(canvas, -2)
-                            self.draw_y_offset = -2
-                            page_height = height + 4
-                        else:
-                            self._draw_chrome(canvas, width, height, records, status)
-                            page_canvas = canvas
-                            self.draw_y_offset = 0
-                            page_height = height
-                        if self.view == "dashboard":
-                            self._draw_dashboard(page_canvas, width, page_height, records, status)
-                        elif self.view == "sensors":
-                            self._draw_sensors_page(page_canvas, width, page_height, records)
-                        elif self.view == "history":
-                            self._draw_history_page(page_canvas, width, page_height, records)
-                        elif self.view == "recent":
-                            self._draw_recent_page(page_canvas, width, page_height, records)
-                        elif self.view == "cards":
-                            self._draw_cards_page(page_canvas, width, page_height, records)
-                        elif self.view == "alerts":
-                            self._draw_alerts_page(page_canvas, width, page_height, records)
-                        elif self.view == "theme":
-                            self._draw_theme_page(page_canvas, width, page_height)
-                        elif self.view == "source":
-                            self._draw_source_page(page_canvas, width, page_height, records, status)
-                        else:
-                            self._draw_help_page(page_canvas, width, page_height)
-                        self.draw_y_offset = 0
-                        if not self.config.get("chrome_hidden"):
-                            self._draw_footer(canvas, width, height, records, status)
-                        if self.overlay:
-                            self._draw_overlay(canvas, width, height, records)
-                    output, self.previous_frame = canvas.render(self.theme, self.previous_frame)
-                    if output:
-                        sys.stdout.write(output)
-                        sys.stdout.flush()
-                    event = terminal.next_event(0.08)
+                        dirty = True
+                    if dirty or self._source_updated.is_set() or time.monotonic() >= refresh_at:
+                        # Clear before reading. An update arriving during the
+                        # snapshot/draw stays set for the next frame.
+                        self._source_updated.clear()
+                        frame_started = time.monotonic()
+                        records, status = self.store.snapshot()
+                        self._check_watches(records, status)
+                        self._render_frame(width, height, records, status)
+                        dirty = False
+                        now = time.monotonic()
+                        refresh_at = now + self._refresh_delay(status)
+                        if self.status_message and self.status_deadline > frame_started:
+                            refresh_at = min(refresh_at, max(now + 0.001, self.status_deadline))
+                    event = terminal.next_event(min(0.08, max(0.0, refresh_at - time.monotonic())))
                     if event:
                         self._handle_event(event)
+                        dirty = True
         except KeyboardInterrupt:
             self.quit_requested = True
         finally:
@@ -2171,6 +2183,69 @@ class TUIApp:
             if not self.config_error:
                 self._save()
         return 0
+
+    def _refresh_delay(self, status: SourceStatus) -> float:
+        """Refresh clocks without rebuilding static canvases on every key poll."""
+        delay = 1.0
+        moving_replay = self.store.source_mode == "replay" and not getattr(self.reader, "finished", False)
+        moving_history = (self.config.get("history_x_axis") == "time"
+                          and self.view in {"dashboard", "history", "recent", "cards"}
+                          and (self.store.source_mode != "replay" or moving_replay))
+        if moving_history or (moving_replay and self.view == "source"):
+            delay = 0.25
+        if status.state in {"connected", "demo", "replay"}:
+            age = self.store.source_age()
+            if age is not None:
+                until_stale = self.store.stale_after - age
+                if moving_replay:
+                    until_stale /= self.replay_speed
+                delay = min(delay, max(0.001, until_stale))
+        return max(0.001, delay)
+
+    def _render_frame(self, width: int, height: int, records: dict[str, SensorRecord], status: SourceStatus) -> None:
+        canvas = Canvas(width, height, self.ascii_only)
+        self.hits = []
+        if width < 40 or height < 10:
+            self._draw_resize_prompt(canvas, width, height)
+        else:
+            if self.config.get("chrome_hidden"):
+                self.draw_y_offset = 0
+                self._draw_compact_chrome(canvas, width)
+                page_canvas = ShiftedCanvas(canvas, -2)
+                self.draw_y_offset = -2
+                page_height = height + 4
+            else:
+                self._draw_chrome(canvas, width, height, records, status)
+                page_canvas = canvas
+                self.draw_y_offset = 0
+                page_height = height
+            if self.view == "dashboard":
+                self._draw_dashboard(page_canvas, width, page_height, records, status)
+            elif self.view == "sensors":
+                self._draw_sensors_page(page_canvas, width, page_height, records)
+            elif self.view == "history":
+                self._draw_history_page(page_canvas, width, page_height, records)
+            elif self.view == "recent":
+                self._draw_recent_page(page_canvas, width, page_height, records)
+            elif self.view == "cards":
+                self._draw_cards_page(page_canvas, width, page_height, records)
+            elif self.view == "alerts":
+                self._draw_alerts_page(page_canvas, width, page_height, records)
+            elif self.view == "theme":
+                self._draw_theme_page(page_canvas, width, page_height)
+            elif self.view == "source":
+                self._draw_source_page(page_canvas, width, page_height, records, status)
+            else:
+                self._draw_help_page(page_canvas, width, page_height)
+            self.draw_y_offset = 0
+            if not self.config.get("chrome_hidden"):
+                self._draw_footer(canvas, width, height, records, status)
+            if self.overlay:
+                self._draw_overlay(canvas, width, height, records)
+        output, self.previous_frame = canvas.render(self.theme, self.previous_frame)
+        if output:
+            sys.stdout.write(output)
+            sys.stdout.flush()
 
     def _register(self, x: int, y: int, width: int, height: int, action: str, payload: Any = None) -> None:
         if width > 0 and height > 0:
@@ -3682,6 +3757,8 @@ class TUIApp:
         elif self.demo:
             details[0] = ("Provider", "Explicit synthetic demo · no hardware reads")
             details = [item for item in details if item[0] not in {"Mapping", "Mutex"}]
+        if status.notification_error:
+            details.append(("Update notification", status.notification_error))
         details.extend([
             ("History", f"{self.store.history_sample_count:,} retained samples · up to {self.store.history_sample_limit:,} per sensor"),
             ("Settings folder", str(self.state_dir)),

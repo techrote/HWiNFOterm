@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, TextIO
 
 from . import __version__
-from .hwinfo import MAX_READING_COUNT, Reading, SharedMemoryError, Snapshot
+from .hwinfo import MAX_READING_COUNT, ReadRecoveryGuard, Reading, SharedMemoryError, Snapshot
 from .model import TelemetryStore
 from .queries import compile_query, matches_reading
 from .terminal import _safe_text
@@ -373,6 +373,7 @@ def capture_session(
         raise SessionError("sample count must be a positive integer")
     store = TelemetryStore(stale_after=stale_after)
     result = CaptureResult()
+    recovery = ReadRecoveryGuard()
     started = time.monotonic()
     started_wall = time.time()
     next_poll = started
@@ -381,7 +382,7 @@ def capture_session(
             while True:
                 result.attempts += 1
                 try:
-                    snapshot = read()
+                    snapshot = recovery.read(read)
                 except (SharedMemoryError, OSError, ValueError, OverflowError) as exc:
                     message = str(exc) if isinstance(exc, SharedMemoryError) else f"Shared-memory read failed: {type(exc).__name__}: {exc}"
                     store.source_error(message)
@@ -579,9 +580,10 @@ class ReplayThread:
                             break
                     self.elapsed = event.elapsed
                     if event.snapshot is not None:
-                        self.store.ingest(event.snapshot, self._wall_origin + event.elapsed, monotonic_at=event.elapsed)
+                        self.store.ingest(event.snapshot, self._wall_origin + event.elapsed, monotonic_at=event.elapsed,
+                                          recorded_fresh=event.fresh)
                         if event.state == "stale":
-                            self.store.source_error("REPLAY: recorded provider was stale")
+                            self.store.source_stale("REPLAY: recorded provider was stale")
                     elif event.kind == "error":
                         self.store.source_error(f"REPLAY: {event.message}")
                     self.store.notify_update(self.on_update)

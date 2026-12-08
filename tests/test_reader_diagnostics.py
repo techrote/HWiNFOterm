@@ -9,7 +9,7 @@ from contextlib import ExitStack
 from unittest.mock import Mock, patch
 
 from hwinfo_term import hwinfo
-from hwinfo_term.hwinfo import HEADER_ALIGNED, HEADER_PACKED, READING_ALIGNED, READING_PACKED, SharedMemoryError, Snapshot
+from hwinfo_term.hwinfo import HEADER_ALIGNED, HEADER_PACKED, READING_ALIGNED, READING_PACKED, ReadRecoveryGuard, SharedMemoryError, Snapshot
 from test_reader_reliability import mapping_bytes
 import test_reader_windows as native_tests
 
@@ -125,6 +125,32 @@ class WindowsFailureDiagnosticsTests(unittest.TestCase):
         self.assertEqual(kernel.CloseHandle.call_count, 2)
         self.assertEqual(kernel.UnmapViewOfFile.call_count, 2)
 
+    def test_abandoned_mutex_rejects_rows_but_captures_token_and_releases_ownership(self):
+        kernel = kernel_mock()
+        kernel.WaitForSingleObject.return_value = 0x80
+        parsed = self.invoke(kernel)
+        with self.assertRaisesRegex(SharedMemoryError, "mutex was abandoned") as result:
+            hwinfo.read_snapshot()
+        self.assertEqual(result.exception.reason, "abandoned_mutex")
+        self.assertEqual(result.exception.poll_time, 123)
+        parsed.assert_not_called()
+        kernel.MapViewOfFile.assert_called_once()
+        kernel.UnmapViewOfFile.assert_called_once_with(33)
+        kernel.ReleaseMutex.assert_called_once_with(11)
+        self.assertEqual(kernel.CloseHandle.call_count, 2)
+
+    def test_abandoned_mutex_with_invalid_header_retains_the_abandonment_reason(self):
+        kernel = kernel_mock()
+        kernel.WaitForSingleObject.return_value = 0x80
+        parsed = self.invoke(kernel, copies=[b"DEAD" + bytes(44)])
+        with self.assertRaises(SharedMemoryError) as result:
+            hwinfo.read_snapshot()
+        self.assertEqual(result.exception.reason, "abandoned_mutex")
+        self.assertIsNone(result.exception.poll_time)
+        parsed.assert_not_called()
+        kernel.ReleaseMutex.assert_called_once_with(11)
+        self.assertEqual(kernel.CloseHandle.call_count, 2)
+
     def test_malformed_mapping_and_platform_failures_expose_stable_reason_codes(self):
         with self.assertRaises(SharedMemoryError) as result:
             hwinfo.parse_mapping(b"HWiS")
@@ -194,7 +220,7 @@ class WindowsReaderBoundaryIntegrationTests(unittest.TestCase):
         self.assertEqual(next(iter(snap.readings.values())).label, "Temp")
         self.assert_mutex_available_to_another_thread()
 
-    def test_abandoned_native_mutex_is_released_after_validated_read(self):
+    def test_abandoned_native_mutex_is_released_after_rejecting_the_interrupted_read(self):
         self.create_mapping(mapping_bytes())
         owned = []
         def abandon():
@@ -205,8 +231,67 @@ class WindowsReaderBoundaryIntegrationTests(unittest.TestCase):
         owner.join(2)
         self.assertFalse(owner.is_alive())
         self.assertEqual(owned, [0])
-        self.assertEqual(hwinfo.read_snapshot().poll_time, 123)
+        with self.assertRaises(SharedMemoryError) as result:
+            hwinfo.read_snapshot()
+        self.assertEqual(result.exception.reason, "abandoned_mutex")
+        self.assertEqual(result.exception.poll_time, 123)
         self.assert_mutex_available_to_another_thread()
+
+
+class ReadRecoveryGuardTests(unittest.TestCase):
+    def test_normal_reads_are_not_quarantined(self):
+        guard = ReadRecoveryGuard()
+        expected = Snapshot(123, {})
+        self.assertIs(guard.read(lambda: expected), expected)
+        self.assertFalse(guard.waiting_for_new_poll)
+
+    def test_abandoned_token_remains_blocked_until_identity_changes(self):
+        guard = ReadRecoveryGuard()
+        read = Mock(side_effect=[
+            SharedMemoryError("abandoned", reason="abandoned_mutex", poll_time=123),
+            Snapshot(123, {}), Snapshot(123, {"changed contents": object()}), Snapshot(0, {}),
+        ])
+        with self.assertRaises(SharedMemoryError):
+            guard.read(read)
+        for _ in range(2):
+            with self.assertRaises(SharedMemoryError) as result:
+                guard.read(read)
+            self.assertEqual(result.exception.reason, "waiting_for_poll")
+        self.assertEqual(guard.read(read).poll_time, 0, "a reset token need not be numerically greater")
+        self.assertFalse(guard.waiting_for_new_poll)
+        self.assertIsNone(guard.blocked_poll_time)
+
+    def test_unknown_interrupted_token_requires_two_later_distinct_poll_tokens(self):
+        guard = ReadRecoveryGuard()
+        read = Mock(side_effect=[
+            SharedMemoryError("abandoned", reason="abandoned_mutex"),
+            Snapshot(0, {}), Snapshot(0, {}), Snapshot(-1, {}),
+        ])
+        for _ in range(3):
+            with self.assertRaises(SharedMemoryError):
+                guard.read(read)
+        self.assertEqual(guard.blocked_poll_time, 0)
+        self.assertEqual(guard.read(read).poll_time, -1)
+        self.assertFalse(guard.waiting_for_new_poll)
+
+    def test_other_failures_do_not_erase_an_existing_quarantine(self):
+        guard = ReadRecoveryGuard()
+        read = Mock(side_effect=[
+            SharedMemoryError("abandoned", reason="abandoned_mutex", poll_time=123),
+            SharedMemoryError("mapping missing"), Snapshot(123, {}), Snapshot(124, {}),
+        ])
+        for _ in range(3):
+            with self.assertRaises(SharedMemoryError):
+                guard.read(read)
+        self.assertEqual(guard.read(read).poll_time, 124)
+
+    def test_quarantine_state_is_local_to_each_consumer(self):
+        first, second = ReadRecoveryGuard(), ReadRecoveryGuard()
+        with self.assertRaises(SharedMemoryError):
+            first.read(Mock(side_effect=SharedMemoryError("abandoned", reason="abandoned_mutex", poll_time=1)))
+        self.assertEqual(second.read(lambda: Snapshot(1, {})).poll_time, 1)
+        self.assertTrue(first.waiting_for_new_poll)
+        self.assertFalse(second.waiting_for_new_poll)
 
 
 if __name__ == "__main__":
