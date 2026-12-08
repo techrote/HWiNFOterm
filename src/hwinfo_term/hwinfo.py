@@ -39,6 +39,11 @@ READING_KINDS = {
 class SharedMemoryError(RuntimeError):
     """A recoverable HWiNFO connection or mapping error."""
 
+    def __init__(self, message: str, *, reason: str = "unavailable", windows_error: int | None = None):
+        super().__init__(message)
+        self.reason = reason
+        self.windows_error = windows_error
+
 
 @dataclass(frozen=True, slots=True)
 class Reading:
@@ -71,12 +76,12 @@ def _text(data: bytes, start: int, length: int, encoding: str | None = None) -> 
 
 def _layout(data: bytes) -> tuple[int, int, int, int, int, int, int, int]:
     if len(data) < HEADER_SIZE:
-        raise SharedMemoryError("HWiNFO shared-memory header is incomplete")
+        raise SharedMemoryError("HWiNFO shared-memory header is incomplete", reason="invalid_mapping")
     if data[:4] != b"HWiS":
-        raise SharedMemoryError("HWiNFO shared memory is inactive")
+        raise SharedMemoryError("HWiNFO shared memory is inactive", reason="inactive")
     version = struct.unpack_from("<I", data, 4)[0]
     if version != 2:
-        raise SharedMemoryError(f"Unsupported HWiNFO shared-memory version {version}; expected SM2 version 2")
+        raise SharedMemoryError(f"Unsupported HWiNFO shared-memory version {version}; expected SM2 version 2", reason="unsupported_layout")
 
     candidates = []
     for header in (HEADER_PACKED, HEADER_ALIGNED):
@@ -103,12 +108,12 @@ def _layout(data: bytes) -> tuple[int, int, int, int, int, int, int, int]:
         )))
 
     if not candidates:
-        raise SharedMemoryError("HWiNFO reported invalid or unsupported section descriptors")
+        raise SharedMemoryError("HWiNFO reported invalid or unsupported section descriptors", reason="invalid_mapping")
     candidates.sort(key=lambda candidate: (candidate[0], candidate[1]))
     best_adjacency = candidates[0][0]
     best_candidates = [candidate for candidate in candidates if candidate[0] == best_adjacency]
     if len(best_candidates) > 1 and best_candidates[0][2] != best_candidates[1][2]:
-        raise SharedMemoryError("HWiNFO shared-memory header layout is ambiguous")
+        raise SharedMemoryError("HWiNFO shared-memory header layout is ambiguous", reason="unsupported_layout")
     return best_candidates[0][2]
 
 
@@ -124,7 +129,8 @@ def _reading_format(stride: int) -> struct.Struct:
         return known_formats[stride]
     except KeyError:
         raise SharedMemoryError(
-            f"Unsupported HWiNFO reading row size {stride}; expected 316, 320, 460, or 464 bytes"
+            f"Unsupported HWiNFO reading row size {stride}; expected 316, 320, 460, or 464 bytes",
+            reason="unsupported_layout",
         ) from None
 
 
@@ -132,7 +138,7 @@ def parse_mapping(data: bytes) -> Snapshot:
     """Parse one copied SM2 mapping using the supported reading row descriptors."""
     poll_time, sensor_offset, sensor_size, sensor_count, reading_offset, reading_size, reading_count, required_size = _layout(data)
     if len(data) < required_size:
-        raise SharedMemoryError("HWiNFO shared-memory sections are incomplete")
+        raise SharedMemoryError("HWiNFO shared-memory sections are incomplete", reason="invalid_mapping")
 
     reading_format = _reading_format(reading_size)
     sensors: list[tuple[int, int, str]] = []
@@ -148,11 +154,11 @@ def parse_mapping(data: bytes) -> Snapshot:
         base = reading_offset + index * reading_size
         reading_type, sensor_index, reading_id = struct.unpack_from("<III", data, base)
         if sensor_index >= len(sensors):
-            raise SharedMemoryError("HWiNFO reading refers to an unknown sensor")
+            raise SharedMemoryError("HWiNFO reading refers to an unknown sensor", reason="invalid_mapping")
         sensor_id, instance, sensor_name = sensors[sensor_index]
         key = f"{sensor_id:08x}:{instance}:{reading_id:08x}"
         if key in readings:
-            raise SharedMemoryError(f"HWiNFO reported a duplicate reading identity: {key}")
+            raise SharedMemoryError(f"HWiNFO reported a duplicate reading identity: {key}", reason="invalid_mapping")
         utf8_prefix = {460: READING_PACKED.size, 464: READING_ALIGNED.size}.get(reading_size)
         has_utf8_fields = utf8_prefix == reading_format.size
         label = _text(data, base + reading_format.size, 128, "utf-8") if has_utf8_fields else ""
@@ -177,10 +183,26 @@ def parse_mapping(data: bytes) -> Snapshot:
     return Snapshot(poll_time=poll_time, readings=readings)
 
 
+def _open_error(resource: str, code: int) -> SharedMemoryError:
+    if code == 5:  # ERROR_ACCESS_DENIED
+        return SharedMemoryError(
+            f"Access denied opening the HWiNFO {resource} (Windows error {code}); "
+            "check that HWiNFO and HWiNFOterm use the same user and permissions",
+            reason="access_denied", windows_error=code,
+        )
+    hint = (
+        "Open HWiNFO Sensors and enable Shared Memory Support"
+        if resource == "mutex" else "HWiNFO shared-memory mapping is unavailable"
+    )
+    if code not in (0, 2, 3):  # ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND
+        hint = f"Could not open the HWiNFO {resource}"
+    return SharedMemoryError(f"{hint} (Windows error {code})", windows_error=code)
+
+
 def read_snapshot(timeout_ms: int = 300) -> Snapshot:
     """Copy one consistent SM2 snapshot while holding HWiNFO's named mutex."""
     if os.name != "nt":
-        raise SharedMemoryError("HWiNFO shared memory is available only on Windows")
+        raise SharedMemoryError("HWiNFO shared memory is available only on Windows", reason="platform")
 
     from ctypes import wintypes as w
 
@@ -200,24 +222,25 @@ def read_snapshot(timeout_ms: int = 300) -> Snapshot:
     kernel.ReleaseMutex.argtypes = [w.HANDLE]
     kernel.ReleaseMutex.restype = w.BOOL
 
-    mutex = kernel.OpenMutexW(0x00100001, False, MUTEX_NAME)  # SYNCHRONIZE | MUTEX_MODIFY_STATE
-    if not mutex:
-        raise SharedMemoryError("Open HWiNFO Sensors and enable Shared Memory Support")
-
+    mutex = None
     mapping = None
     view = None
     acquired = False
     try:
+        mutex = kernel.OpenMutexW(0x00100001, False, MUTEX_NAME)  # SYNCHRONIZE | MUTEX_MODIFY_STATE
+        if not mutex:
+            raise _open_error("mutex", ctypes.get_last_error())
         wait_result = kernel.WaitForSingleObject(mutex, max(0, min(timeout_ms, 5000)))
         if wait_result == 0xFFFFFFFF:  # WAIT_FAILED
-            raise SharedMemoryError(f"HWiNFO mutex wait failed (Windows error {ctypes.get_last_error()})")
+            code = ctypes.get_last_error()
+            raise SharedMemoryError(f"HWiNFO mutex wait failed (Windows error {code})", reason="windows_api", windows_error=code)
         if wait_result not in (0x00000000, 0x00000080):  # WAIT_OBJECT_0 / WAIT_ABANDONED
-            raise SharedMemoryError("Timed out waiting for a consistent HWiNFO snapshot")
+            raise SharedMemoryError("Timed out waiting for a consistent HWiNFO snapshot", reason="busy")
         acquired = True
 
         mapping = kernel.OpenFileMappingW(0x0004, False, MAPPING_NAME)  # FILE_MAP_READ
         if not mapping:
-            raise SharedMemoryError("HWiNFO shared-memory mapping is unavailable")
+            raise _open_error("shared-memory mapping", ctypes.get_last_error())
 
         header_map_size = HEADER_MAX_SIZE
         view = kernel.MapViewOfFile(mapping, 0x0004, 0, 0, header_map_size)
@@ -225,7 +248,8 @@ def read_snapshot(timeout_ms: int = 300) -> Snapshot:
             header_map_size = HEADER_SIZE
             view = kernel.MapViewOfFile(mapping, 0x0004, 0, 0, header_map_size)
         if not view:
-            raise SharedMemoryError("Could not map the HWiNFO header")
+            code = ctypes.get_last_error()
+            raise SharedMemoryError(f"Could not map the HWiNFO header (Windows error {code})", reason="windows_api", windows_error=code)
         header_copy = ctypes.string_at(view, header_map_size)
         required_size = _layout(header_copy)[-1]
         kernel.UnmapViewOfFile(view)
@@ -233,10 +257,11 @@ def read_snapshot(timeout_ms: int = 300) -> Snapshot:
 
         view = kernel.MapViewOfFile(mapping, 0x0004, 0, 0, required_size)
         if not view:
-            raise SharedMemoryError("Could not map HWiNFO sensor readings")
+            code = ctypes.get_last_error()
+            raise SharedMemoryError(f"Could not map HWiNFO sensor readings (Windows error {code})", reason="windows_api", windows_error=code)
         copied = ctypes.string_at(view, required_size)
     except OSError as exc:
-        raise SharedMemoryError(f"Windows shared-memory call failed: {exc}") from exc
+        raise SharedMemoryError(f"Windows shared-memory call failed: {exc}", reason="windows_api", windows_error=getattr(exc, "winerror", None)) from exc
     finally:
         if view:
             kernel.UnmapViewOfFile(view)
@@ -244,8 +269,15 @@ def read_snapshot(timeout_ms: int = 300) -> Snapshot:
             kernel.CloseHandle(mapping)
         if acquired:
             kernel.ReleaseMutex(mutex)
-        kernel.CloseHandle(mutex)
+        if mutex:
+            kernel.CloseHandle(mutex)
 
     # The private byte copy is stable. Do not hold the provider's mutex while
     # decoding labels and building Python objects for a large sensor catalogue.
+    compared_size = min(header_map_size, required_size)
+    if copied[:compared_size] != header_copy[:compared_size]:
+        raise SharedMemoryError(
+            "HWiNFO header changed during the protected copy; waiting for a consistent snapshot",
+            reason="inconsistent_snapshot",
+        )
     return parse_mapping(copied)
