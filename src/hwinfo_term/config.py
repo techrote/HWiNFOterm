@@ -10,7 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from .hwinfo import MAX_READING_KEY_LENGTH
+from .hwinfo import MAX_READING_KEY_LENGTH, MAX_READING_KIND_LENGTH, MAX_READING_UNIT_LENGTH
 from .queries import MAX_QUERY_LENGTH
 
 
@@ -115,6 +115,11 @@ def _bounded_ratio(value: Any, fallback: float) -> float:
     return min(0.78, max(0.22, number))
 
 
+def _valid_reading_metadata(value: Any, maximum: int) -> bool:
+    return (isinstance(value, str) and len(value) <= maximum
+            and not any(0xD800 <= ord(char) <= 0xDFFF for char in value))
+
+
 def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
     if not isinstance(raw, dict):
         return deepcopy(DEFAULT_CONFIG), "Configuration root must be a JSON object"
@@ -157,8 +162,10 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
         cfg["sensor_sort"] = raw["sensor_sort"]
     if raw.get("sensor_quality") in SENSOR_QUALITIES:
         cfg["sensor_quality"] = raw["sensor_quality"]
-    if isinstance(raw.get("sensor_kind"), str) and len(raw["sensor_kind"]) <= 32:
+    if _valid_reading_metadata(raw.get("sensor_kind"), MAX_READING_KIND_LENGTH):
         cfg["sensor_kind"] = raw["sensor_kind"] or "all"
+    elif "sensor_kind" in raw:
+        error = error or "Invalid sensor_kind; the catalogue kind filter is disabled"
     if isinstance(raw.get("sensor_pinned_only"), bool):
         cfg["sensor_pinned_only"] = raw["sensor_pinned_only"]
     if raw.get("history_x_axis") in ("samples", "time"):
@@ -319,6 +326,14 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
         sensor = row.get("sensor")
         if not isinstance(sensor, str) or not sensor or len(sensor) > MAX_READING_KEY_LENGTH:
             continue
+        invalid_binding = next((key for key, maximum in (
+            ("unit", MAX_READING_UNIT_LENGTH), ("kind", MAX_READING_KIND_LENGTH),
+        ) if key in row and not _valid_reading_metadata(row[key], maximum)), None)
+        if invalid_binding is not None:
+            # Dropping only a malformed guard would make the saved threshold
+            # apply to readings it was never configured to evaluate.
+            error = error or f"Invalid watch {invalid_binding}; the affected watch was ignored"
+            continue
         try:
             duration = float(row.get("duration", 0))
             if not math.isfinite(duration):
@@ -336,7 +351,7 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
                 "since": None,
             }
             for key in ("unit", "kind"):
-                if isinstance(row.get(key), str) and len(row[key]) <= 32:
+                if key in row:
                     item[key] = row[key]
             if all(math.isfinite(item[key]) for key in ("above", "below", "duration")) and item["above"] >= item["below"]:
                 clean_watches.append(item)
@@ -362,7 +377,7 @@ def normalize(raw: Any) -> tuple[dict[str, Any], str | None]:
                 "state": str(event.get("state", ""))[:16],
                 "value": value,
             }
-            if isinstance(event.get("unit"), str) and len(event["unit"]) <= 32:
+            if _valid_reading_metadata(event.get("unit"), MAX_READING_UNIT_LENGTH):
                 item["unit"] = event["unit"]
             if event.get("direction") in ("above", "below"):
                 item["direction"] = event["direction"]

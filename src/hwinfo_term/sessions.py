@@ -21,7 +21,10 @@ from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterator, TextIO
 
 from . import __version__
-from .hwinfo import MAX_READING_COUNT, MAX_READING_KEY_LENGTH, ReadRecoveryGuard, Reading, SharedMemoryError, Snapshot
+from .hwinfo import (
+    MAX_READING_COUNT, MAX_READING_KEY_LENGTH, MAX_READING_KIND_LENGTH, MAX_READING_UNIT_LENGTH,
+    ReadRecoveryGuard, Reading, SharedMemoryError, Snapshot,
+)
 from .model import TelemetryStore
 from .queries import MAX_QUERY_LENGTH, QueryTerm, compile_query, matches_reading
 from .terminal import _safe_text
@@ -137,8 +140,8 @@ def _reading(raw: Any) -> Reading:
         reading_id=_integer(raw["reading_id"], "reading_id"),
         sensor=_string(raw["sensor"], "sensor"),
         label=_string(raw["label"], "label"),
-        unit=_string(raw["unit"], "unit", 128),
-        kind=_string(raw["kind"], "kind", 64),
+        unit=_string(raw["unit"], "unit", MAX_READING_UNIT_LENGTH),
+        kind=_string(raw["kind"], "kind", MAX_READING_KIND_LENGTH),
         value=_number(raw["value"], "value", nullable=True),
         minimum=_number(raw["minimum"], "minimum", nullable=True),
         maximum=_number(raw["maximum"], "maximum", nullable=True),

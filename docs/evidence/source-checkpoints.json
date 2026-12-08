@@ -67,6 +67,18 @@
       "remote": "53d04205509f82db8d0e6e275226cea2ae2f6574",
       "tree": "3ce9d5e1d758aab3fe2f68c76b93ab6ebd5b6e61",
       "purpose": "Real compact dedicated History terminal qualification"
+    },
+    {
+      "local": "69b90c563b9b3c4de06cb11c9dcc773aa9332891",
+      "remote": "9d28a3881c0944c13c8e68e2b3b6aa847b74667c",
+      "tree": "d05fc555baa4a545a735f58c94b345a0c56a46e9",
+      "purpose": "Real terminal exact query, dialog feedback and viewport navigation workflows"
+    },
+    {
+      "local": "15231c8d221214cf11a5e966126c6122fc6f7dc5",
+      "remote": "e840d410988639a91b0c2a99fbe73d4892a91c14",
+      "tree": "2fb5c40a7537726fba1f491c56387ad47ae8a694",
+      "purpose": "Real terminal pointer transactions and background-save qualification"
     }
   ]
 }
