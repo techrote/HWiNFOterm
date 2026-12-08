@@ -216,7 +216,6 @@ class TerminalSession:
         self._pending_input: deque[str | None] = deque()
         self._reader: threading.Thread | None = None
         self._closed = False
-        self._active = False
         self._ansi_buffer = ""
         self._ansi_deadline = 0.0
         self._ansi_overflow = False
@@ -231,7 +230,6 @@ class TerminalSession:
             if self.mouse:
                 sys.stdout.write(CSI + "?1000h" + CSI + "?1002h" + CSI + "?1006h" + CSI + "?1004h")
             sys.stdout.flush()
-            self._active = True
             self._reader = threading.Thread(target=self._read_loop, daemon=True, name="terminal-input")
             self._reader.start()
             return self
@@ -242,17 +240,6 @@ class TerminalSession:
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         self.close()
-
-    def set_mouse_enabled(self, enabled: bool) -> None:
-        """Apply the pointer setting to the current terminal without restarting."""
-        enabled = bool(enabled)
-        if enabled == self.mouse:
-            return
-        if self._active and not self._closed:
-            suffix = "h" if enabled else "l"
-            sys.stdout.write("".join(CSI + f"?{mode}{suffix}" for mode in (1000, 1002, 1006, 1004)))
-            sys.stdout.flush()
-        self.mouse = enabled
 
     def _enter_windows(self) -> None:
         try:
@@ -469,7 +456,6 @@ class TerminalSession:
         if self._closed:
             return
         self._closed = True
-        self._active = False
         if self._reader is not None and self._reader is not threading.current_thread() and self._reader.is_alive():
             self._reader.join(timeout=0.25)
         sequences = ""
