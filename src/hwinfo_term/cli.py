@@ -11,53 +11,72 @@ from pathlib import Path
 
 from . import __version__
 from .config import default_state_dir, load_config
+from .diagnostics import diagnostic_report
 from .hwinfo import SharedMemoryError, read_snapshot
 from .model import demo_snapshot
+from .sessions import SessionError, capture_session, export_csv, inspect_session, select_snapshot, snapshot_document
 from .terminal import _safe_text
 from .tui import TUIApp
 
 
+def _print(*values: object, file=None, end: str = "\n") -> None:
+    """Keep redirected plain output usable under legacy Windows code pages.
+
+    JSON remains lossless because it uses ASCII escapes. Plain text keeps every
+    representable character and escapes others rather than aborting a scan.
+    """
+    stream = sys.stdout if file is None else file
+    rendered = " ".join(str(value) for value in values) + end
+    encoding = getattr(stream, "encoding", None)
+    if encoding:
+        rendered = rendered.encode(encoding, errors="backslashreplace").decode(encoding)
+    stream.write(rendered)
+
+
 def _snapshot(args: argparse.Namespace) -> int:
+    observed_at = time.time()
+    summary = None
     try:
-        snap = demo_snapshot(1) if args.demo else read_snapshot()
-    except SharedMemoryError as exc:
-        print(f"HWiNFOterm: {exc}", file=sys.stderr)
+        if args.replay is not None:
+            summary = inspect_session(args.replay)
+            snap = summary.last_snapshot
+            if snap is None:
+                raise SessionError("recording contains no successful snapshots")
+            observed_at = summary.last_observed_at
+        else:
+            snap = demo_snapshot(1) if args.demo else read_snapshot()
+            observed_at = time.time()
+    except (SharedMemoryError, SessionError, OSError) as exc:
+        _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
         return 2
+    snap = select_snapshot(snap, args.filter, tuple(args.sensor))
     readings = sorted(snap.readings.values(), key=lambda item: (item.sensor.casefold(), item.label.casefold()))
+    provider = summary.header.provider if summary else "simulated-demo" if args.demo else "HWiNFO-SM2"
     if args.json:
-        document = {
-            "provider": "simulated-demo" if args.demo else "HWiNFO-SM2",
-            "poll_time": snap.poll_time,
-            "observed_at": time.time(),
-            "readings": [
-                {
-                    "key": item.key,
-                    "sensor": item.sensor,
-                    "label": item.label,
-                    "unit": item.unit,
-                    "kind": item.kind,
-                    "value": item.value,
-                    "minimum": item.minimum,
-                    "maximum": item.maximum,
-                    "average": item.average,
-                }
-                for item in readings
-            ],
-        }
+        document = snapshot_document(snap, provider, observed_at)
+        if summary:
+            document.update(historical=True, source_state=summary.last_state, recording_complete=summary.complete,
+                            source_error=summary.last_error or None)
         # ASCII escapes keep JSON lossless when Windows redirects stdout through
         # a legacy code page. Console text modes still display Unicode labels.
-        print(json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2))
+        _print(json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2))
         return 0
+    if summary:
+        _print(f"RECORDED SESSION · historical data · final source state: {summary.last_state}")
+        if summary.last_error:
+            _print(f"Source: {_safe_text(summary.last_error)}")
+        if not summary.complete:
+            _print("Recording has no end marker; showing its valid recorded prefix.")
     if args.scan:
-        print(f"HWiNFOterm sensor catalog · {len(readings)} readings · poll token {snap.poll_time}")
-        print("KEY                                 SENSOR                         READING                         VALUE")
+        _print(f"HWiNFOterm sensor catalog · {len(readings)} readings · poll token {snap.poll_time}")
+        _print("KEY                                 SENSOR                         READING                         VALUE")
         for item in readings:
             value = "—" if item.value is None else f"{item.value:g} {_safe_text(item.unit)}".rstrip()
-            print(f"{_safe_text(item.key):35.35} {_safe_text(item.sensor):30.30} {_safe_text(item.label):31.31} {value}")
+            _print(f"{_safe_text(item.key):35.35} {_safe_text(item.sensor):30.30} {_safe_text(item.label):31.31} {value}")
         return 0
     for item in readings:
         value = "—" if item.value is None else f"{item.value:g} {_safe_text(item.unit)}".rstrip()
-        print(f"{_safe_text(item.sensor)} · {_safe_text(item.label)}: {value} [{_safe_text(item.key)}]")
+        _print(f"{_safe_text(item.sensor)} · {_safe_text(item.label)}: {value} [{_safe_text(item.key)}]")
     return 0
 
 
@@ -68,6 +87,23 @@ def _finite_float(value: str) -> float:
         raise argparse.ArgumentTypeError("must be a finite number") from exc
     if not math.isfinite(number):
         raise argparse.ArgumentTypeError("must be a finite number")
+    return number
+
+
+def _positive_float(value: str) -> float:
+    number = _finite_float(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be greater than zero")
+    return number
+
+
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
     return number
 
 
@@ -84,25 +120,154 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--color", choices=("auto", "truecolor", "256", "16", "mono"), default=None, help="terminal colour capability")
     parser.add_argument("--ascii", action="store_true", help="use ASCII borders, graph and markers")
     parser.add_argument("--no-mouse", action="store_true", help="disable terminal mouse reporting")
-    parser.add_argument("--demo", action="store_true", help="run an explicitly labelled synthetic-data demo")
-    parser.add_argument("--scan", action="store_true", help="print the current sensor catalog and exit")
-    parser.add_argument("--once", action="store_true", help="read one snapshot and exit")
-    parser.add_argument("--json", action="store_true", help="emit the one-shot result as JSON")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--demo", action="store_true", help="run an explicitly labelled synthetic-data demo")
+    source.add_argument("--replay", type=Path, metavar="SESSION", help="read a recorded session as explicitly historical data")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--scan", action="store_true", help="print the sensor catalog and exit")
+    modes.add_argument("--once", action="store_true", help="read one snapshot (last snapshot for replay) and exit")
+    modes.add_argument("--doctor", action="store_true", help="report source, settings and terminal diagnostics without writing settings")
+    modes.add_argument("--record", type=Path, metavar="SESSION", help="record observations and outages to a new JSONL file until Ctrl+C or a bound")
+    modes.add_argument("--summary", action="store_true", help="validate and summarize --replay SESSION without entering the TUI")
+    modes.add_argument("--export-csv", type=Path, metavar="CSV", help="export --replay SESSION to a new spreadsheet-safe CSV file")
+    parser.add_argument("--duration", type=_positive_float, metavar="SECONDS", help="stop --record after this elapsed duration")
+    parser.add_argument("--samples", type=_positive_int, metavar="COUNT", help="stop --record after this many poll attempts, including source errors")
+    parser.add_argument("--speed", type=_positive_float, default=None, metavar="FACTOR", help="replay speed, 0.1–100 (default 1)")
+    parser.add_argument("--filter", default="", metavar="QUERY", help="sensor query: words, quoted phrases, kind:/unit:/sensor:/label:/key: and -exclusions")
+    parser.add_argument("--sensor", action="append", default=[], metavar="KEY", help="select an exact stable key for snapshots, recording, summaries or CSV; repeatable")
+    parser.add_argument("--json", action="store_true", help="emit a snapshot, diagnostic report or session summary as JSON")
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def _state_directory(args: argparse.Namespace) -> Path:
+    if args.state_dir is not None:
+        return args.state_dir
+    base = default_state_dir()
+    return base / "replay" if args.replay is not None else base / "demo" if args.demo else base
+
+
+def _record(args: argparse.Namespace) -> int:
+    config, _ = load_config(_state_directory(args))
+    interval = min(5.0, max(0.25, args.poll_interval if args.poll_interval is not None else config["poll_interval"]))
+    stale_after = min(120.0, max(1.0, args.stale_after if args.stale_after is not None else config["stale_after"]))
+    sequence = 0
+
+    def read():
+        nonlocal sequence
+        sequence += 1
+        return demo_snapshot(sequence) if args.demo else read_snapshot()
+
+    _print(f"Recording {'SIMULATED DEMO' if args.demo else 'HWiNFO'} to {_safe_text(str(args.record))}; Ctrl+C stops cleanly.", file=sys.stderr)
+    try:
+        result = capture_session(args.record, read, provider="simulated-demo" if args.demo else "HWiNFO-SM2",
+                                 interval=interval, stale_after=stale_after, duration=args.duration, samples=args.samples,
+                                 query=args.filter, keys=tuple(args.sensor))
+    except (OSError, SessionError, ValueError) as exc:
+        _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
+        return 2
+    _print(f"Saved {result.snapshots} snapshots ({result.fresh_samples} fresh), {result.errors} source errors, "
+          f"{result.elapsed:.2f}s; stopped by {result.reason}.", file=sys.stderr)
+    if result.reason == "interrupted":
+        return 130
+    return 0 if result.snapshots else 2
+
+
+def _summary(args: argparse.Namespace) -> int:
+    try:
+        summary = inspect_session(args.replay, include_statistics=True, query=args.filter, keys=tuple(args.sensor))
+    except (OSError, SessionError) as exc:
+        _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
+        return 2
+    document = {
+        "historical": True, "provider": summary.header.provider,
+        "application_version": summary.header.application_version, "created_at": summary.header.created_at,
+        "elapsed_seconds": summary.elapsed, "snapshots": summary.snapshots,
+        "fresh_samples": summary.fresh_samples, "source_errors": summary.errors,
+        "distinct_readings": len(summary.sensor_keys), "complete": summary.complete,
+        "end_reason": summary.reason, "final_source_state": summary.last_state,
+        "final_source_error": summary.last_error or None,
+        "statistics": summary.statistics,
+        "statistics_method": "Fresh observations; held-value time mean over covered intervals only. Outages, missing readings and stale tails are excluded. Unit/kind changes are separate series.",
+    }
+    if args.json:
+        _print(json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2))
+    else:
+        _print(f"HWiNFOterm recorded session · {summary.header.provider} · historical data")
+        _print(f"Duration: {summary.elapsed:.2f}s | Snapshots: {summary.snapshots} ({summary.fresh_samples} fresh) | Source errors: {summary.errors}")
+        _print(f"Readings: {len(summary.sensor_keys)} | Final source: {summary.last_state} | End: {summary.reason}")
+        if summary.last_error:
+            _print(f"Source error: {_safe_text(summary.last_error)}")
+        if not summary.complete:
+            _print("No end marker: this is an incomplete recording with a valid recorded prefix.")
+        if summary.statistics:
+            _print("\nOBSERVED SESSION STATISTICS · means exclude unavailable intervals")
+            _print("READING                                  MIN         MAX    TIME MEAN    COVERAGE")
+            for row in summary.statistics:
+                def number(value):
+                    return "—" if value is None else f"{value:.6g}"
+                title = _safe_text(f"{row['sensor']} · {row['label']}")
+                coverage = "—" if row["coverage_fraction"] is None else f"{100 * row['coverage_fraction']:.1f}%"
+                _print(f"{title:38.38} {number(row['observed_minimum']):>11} {number(row['observed_maximum']):>11} "
+                       f"{number(row['time_weighted_mean']):>12} {coverage:>11} {_safe_text(row['unit'])}")
+    return 0
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    report = diagnostic_report(_state_directory(args), demo=args.demo, replay=args.replay, read=read_snapshot)
+    if args.json:
+        _print(json.dumps(report, ensure_ascii=True, allow_nan=False, indent=2))
+    else:
+        _print(f"HWiNFOterm {__version__} · startup diagnostics")
+        for check in report["checks"]:
+            _print(f"[{check['status'].upper()}] {check['name']}: {_safe_text(check['message'])}")
+        _print(f"Settings: {_safe_text(report['state_dir'])}")
+    return 0 if report["ok"] else 2
+
+
+def _main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.json and not (args.once or args.scan or args.doctor or args.summary):
+        parser.error("--json requires --once, --scan, --doctor or --summary")
+    if (args.summary or args.export_csv is not None) and args.replay is None:
+        parser.error("--summary and --export-csv require --replay SESSION")
+    if args.record is not None and args.replay is not None:
+        parser.error("--record cannot be combined with --replay")
+    if (args.duration is not None or args.samples is not None) and args.record is None:
+        parser.error("--duration and --samples require --record SESSION")
+    if args.speed is not None and (args.replay is None or not 0.1 <= args.speed <= 100):
+        parser.error("--speed requires --replay and must be between 0.1 and 100")
+    if args.sensor and not (args.once or args.scan or args.record is not None or args.summary or args.export_csv is not None):
+        parser.error("--sensor requires --once, --scan, --record, --summary or --export-csv")
     if args.scan or args.once:
         return _snapshot(args)
-    if args.json:
-        parser.error("--json requires --once or --scan")
+    if args.doctor:
+        return _doctor(args)
+    if args.record is not None:
+        return _record(args)
+    if args.summary:
+        return _summary(args)
+    if args.export_csv is not None:
+        try:
+            count = export_csv(args.replay, args.export_csv, query=args.filter, keys=tuple(args.sensor))
+        except (OSError, SessionError) as exc:
+            _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
+            return 2
+        _print(f"Exported {count} recorded rows to {_safe_text(str(args.export_csv))}.")
+        return 0
     if not sys.stdin.isatty() or not sys.stdout.isatty():
-        print("HWiNFOterm needs an interactive Windows Terminal session. Use --once or --scan for non-interactive reads.", file=sys.stderr)
+        _print("HWiNFOterm needs an interactive terminal. Use --once, --scan, --record or --doctor for non-interactive operation.", file=sys.stderr)
         return 2
 
-    state_dir = args.state_dir or (default_state_dir() / "demo" if args.demo else default_state_dir())
+    if args.replay is not None:
+        try:
+            summary = inspect_session(args.replay)
+            if not summary.snapshots:
+                raise SessionError("recording contains no successful snapshots to display")
+        except (OSError, SessionError) as exc:
+            _print(f"HWiNFOterm: {_safe_text(str(exc))}", file=sys.stderr)
+            return 2
+    state_dir = _state_directory(args)
     config, config_error = load_config(state_dir)
     if args.poll_interval is not None:
         config["poll_interval"] = min(5.0, max(0.25, args.poll_interval))
@@ -112,6 +277,9 @@ def main(argv: list[str] | None = None) -> int:
         config["history_seconds"] = min(86_400, max(30, args.history_seconds))
     if args.color is not None:
         config["colour_mode"] = args.color
+    if args.filter:
+        config["filter_text"] = args.filter
+    replay_options = {"replay_path": args.replay, "replay_speed": args.speed or 1.0} if args.replay is not None else {}
     app = TUIApp(
         state_dir=state_dir,
         config=config,
@@ -119,8 +287,24 @@ def main(argv: list[str] | None = None) -> int:
         demo=args.demo,
         ascii_only=True if args.ascii else None,
         mouse=False if args.no_mouse else None,
+        **replay_options,
     )
     return app.run()
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except BrokenPipeError:
+        # A downstream consumer may stop after enough rows; no traceback is
+        # useful. Avoid a second flush failure during interpreter teardown.
+        try:
+            sys.stdout.close()
+        except OSError:
+            pass
+        return 0
+    except KeyboardInterrupt:
+        return 130
 
 
 if __name__ == "__main__":

@@ -453,6 +453,91 @@ class ReplayClockTests(unittest.TestCase):
 
 
 class PollLifecycleTests(unittest.TestCase):
+    def test_failed_observer_is_visible_without_mislabeling_valid_telemetry(self):
+        store = TelemetryStore()
+        store.ingest(frame(1, reading()))
+        def fail():
+            raise ValueError("observer rejected display update")
+        store.notify_update(fail)
+        records, status = store.snapshot()
+        self.assertEqual(status.state, "connected")
+        self.assertEqual(store.quality(records["cpu:1"]), "good")
+        self.assertEqual(status.notification_error, "Update callback failed: ValueError")
+        store.notify_update(None)
+        self.assertIsNotNone(store.status.notification_error)
+        store.notify_update(lambda: None)
+        self.assertIsNone(store.status.notification_error)
+
+    def test_successful_observer_does_not_clear_an_actual_provider_failure(self):
+        store = TelemetryStore()
+        store.source_error("provider offline")
+        store.notify_update(lambda: None)
+        self.assertEqual(store.status.state, "unavailable")
+        self.assertEqual(store.status.message, "provider offline")
+
+    def test_runtime_observer_failure_does_not_kill_live_polling(self):
+        store = TelemetryStore()
+        recovered = threading.Event()
+        calls = []
+        reader = ReaderThread(store, interval=0.25)
+        def notify():
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("broken observer")
+            reader.stop()
+            recovered.set()
+        reader.on_update = notify
+        with patch("hwinfo_term.model.read_snapshot", side_effect=[frame(1, reading()), frame(2, reading(value=71))]):
+            reader.start()
+            try:
+                self.assertTrue(recovered.wait(2))
+            finally:
+                reader.stop()
+        self.assertFalse(reader.thread.is_alive())
+        self.assertEqual(store.status.sample_count, 2)
+        self.assertEqual(store.status.state, "connected")
+        self.assertIsNone(store.status.notification_error)
+
+    def test_failed_source_poll_notifies_observers_immediately(self):
+        store = TelemetryStore()
+        notified = threading.Event()
+        reader = ReaderThread(store, interval=5)
+        observed = []
+        def notify():
+            observed.append(store.snapshot()[1].state)
+            reader.stop()
+            notified.set()
+        reader.on_update = notify
+        with patch("hwinfo_term.model.read_snapshot", side_effect=SharedMemoryError("provider offline")):
+            reader.start()
+            try:
+                self.assertTrue(notified.wait(1), "failure should notify before ten-second retry backoff")
+            finally:
+                reader.stop()
+        self.assertEqual(observed, ["unavailable"])
+
+    def test_runtime_observer_failure_does_not_kill_explicit_demo(self):
+        store = TelemetryStore()
+        finished = threading.Event()
+        reader = DemoThread(store, interval=0.25)
+        calls = []
+        def notify():
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError("observer failed")
+            reader.stop()
+            finished.set()
+        reader.on_update = notify
+        reader.start()
+        try:
+            self.assertTrue(finished.wait(2))
+        finally:
+            reader.stop()
+        self.assertFalse(reader.thread.is_alive())
+        self.assertEqual(store.status.state, "demo")
+        self.assertEqual(store.status.sample_count, 2)
+        self.assertIsNone(store.status.notification_error)
+
     def test_manual_retry_wakes_failure_backoff_and_only_success_restores_source(self):
         store = TelemetryStore()
         failed = threading.Event()
@@ -464,7 +549,10 @@ class PollLifecycleTests(unittest.TestCase):
                 failed.set()
                 raise SharedMemoryError("provider offline")
             return frame(len(calls), reading())
-        reader = ReaderThread(store, interval=5, on_update=recovered.set)
+        def notify():
+            if store.status.state == "connected":
+                recovered.set()
+        reader = ReaderThread(store, interval=5, on_update=notify)
         with patch("hwinfo_term.model.read_snapshot", side_effect=read):
             reader.start()
             try:
