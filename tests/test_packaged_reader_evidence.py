@@ -44,6 +44,7 @@ class PackagedReaderEvidenceTests(unittest.TestCase):
             "test_contended_mutex_returns_timeout_without_stealing_ownership",
         )]
         self.imported_bytes = {}
+        self.replace_application = False
 
     def simulated_child(self, command, arguments, cwd, environment):
         # Read the path the generated child would actually import. The test
@@ -52,14 +53,20 @@ class PackagedReaderEvidenceTests(unittest.TestCase):
         append = next(node for node in ast.walk(tree) if isinstance(node, ast.Call)
                       and isinstance(node.func, ast.Attribute) and node.func.attr == "append")
         fixtures = Path(ast.literal_eval(append.args[0]))
+        insert = next(node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                      and isinstance(node.func, ast.Attribute) and node.func.attr == "insert")
+        self.child_application = Path(ast.literal_eval(insert.args[1]))
+        self.imported_application = self.child_application.read_bytes()
         self.imported_bytes = {name: (fixtures / name).read_bytes() for name in self.original}
         for name in self.original:
             (self.root / "tests" / name).write_bytes(b"# changed while child was running\n")
+        if self.replace_application:
+            self.application.write_bytes(b"Replacement application, never executed")
         return {"successful": True, "tests_run": 5, "skipped": 0, "test_names": self.test_names,
                 "python": sys.version.split()[0], "executable": sys.executable, "version": "fixture",
                 "fixture_origins": {name.removesuffix(".py"): str(fixtures / name) for name in self.original},
-                "origins": {"hwinfo_term": str(self.application / "hwinfo_term/__init__.py"),
-                            "hwinfo_term.hwinfo": str(self.application / "hwinfo_term/hwinfo.py")}}
+                "origins": {"hwinfo_term": str(self.child_application / "hwinfo_term/__init__.py"),
+                            "hwinfo_term.hwinfo": str(self.child_application / "hwinfo_term/hwinfo.py")}}
 
     def qualify(self, child=None):
         # Patch only this module's platform facade, not os.name globally or any
@@ -83,12 +90,29 @@ class PackagedReaderEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "every required native fixture"):
             self.qualify()
 
+    def test_application_replacement_cannot_relabel_the_childs_frozen_input(self):
+        original = self.application.read_bytes()
+        self.replace_application = True
+        report = self.qualify()
+        self.assertEqual(self.imported_application, original)
+        self.assertEqual(report["application_sha256"], hashlib.sha256(original).hexdigest())
+        self.assertNotEqual(report["application_sha256"], hashlib.sha256(self.application.read_bytes()).hexdigest())
+
     def test_checkout_module_origin_cannot_claim_to_be_the_frozen_fixture(self):
         def outside(*args):
             report = self.simulated_child(*args)
             report["fixture_origins"]["test_reader_windows"] = str(self.root / "tests/test_reader_windows.py")
             return report
         with self.assertRaisesRegex(ValueError, "outside the captured source snapshot"):
+            self.qualify(outside)
+
+    def test_common_archive_prefix_cannot_claim_a_packaged_module(self):
+        def outside(*args):
+            report = self.simulated_child(*args)
+            other = self.child_application.with_name(self.child_application.name + "-other")
+            report["origins"]["hwinfo_term.hwinfo"] = str(other / "hwinfo_term/hwinfo.py")
+            return report
+        with self.assertRaisesRegex(ValueError, "outside the qualified zipapp"):
             self.qualify(outside)
 
 

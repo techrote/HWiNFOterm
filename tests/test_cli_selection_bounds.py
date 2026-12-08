@@ -1,11 +1,15 @@
 import io
+import json
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from hwinfo_term.cli import build_parser, main
-from hwinfo_term.hwinfo import MAX_READING_KEY_LENGTH
+from hwinfo_term.hwinfo import MAX_READING_KEY_LENGTH, Reading, Snapshot
 from hwinfo_term.queries import MAX_QUERY_LENGTH
+from hwinfo_term.sessions import capture_session
 
 
 class CLISelectionBoundsTests(unittest.TestCase):
@@ -39,6 +43,27 @@ class CLISelectionBoundsTests(unittest.TestCase):
 
     def test_empty_filter_remains_the_explicit_all_readings_selection(self):
         self.assertEqual(build_parser().parse_args(["--demo", "--once", "--filter", ""]).filter, "")
+
+    def test_scan_preserves_complete_distinguishable_keys_for_exact_selection(self):
+        keys = ["k" * 127 + suffix for suffix in ("A", "\U0001f680")]
+        readings = {key: Reading(key, 1, 0, index, "CPU", "Temperature", "C", "temperature",
+                                  float(index), None, None, None)
+                    for index, key in enumerate(keys)}
+        snapshot = Snapshot(1, readings)
+        with tempfile.TemporaryDirectory() as directory:
+            recording = Path(directory) / "long-keys.jsonl"
+            capture_session(recording, lambda: snapshot, samples=1)
+            for source in ([], ["--replay", str(recording)]):
+                with self.subTest(source=source), patch("hwinfo_term.cli.read_snapshot", return_value=snapshot):
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        self.assertEqual(main([*source, "--scan"]), 0)
+                    rows = [line for line in output.getvalue().splitlines() if line.startswith("k")]
+                    self.assertEqual([row.split()[0] for row in rows], keys)
+                    selected = io.StringIO()
+                    with redirect_stdout(selected):
+                        self.assertEqual(main([*source, "--once", "--json", "--sensor", keys[-1]]), 0)
+                    self.assertEqual([row["key"] for row in json.loads(selected.getvalue())["readings"]], [keys[-1]])
 
 
 if __name__ == "__main__":

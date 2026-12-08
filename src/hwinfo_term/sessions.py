@@ -532,22 +532,31 @@ def capture_session(
                 result.attempts += 1
                 try:
                     snapshot = recovery.read(read)
+                    # Receipt time belongs to the provider outcome, before
+                    # taking ownership of a potentially large reading map.
+                    observed_clock, observed_at = time.monotonic(), time.time()
                     # A custom provider may reuse its mutable map after return.
                     # Persist the same captured frame that freshness accepted.
                     snapshot = Snapshot(snapshot.poll_time, dict(snapshot.readings))
                 except (SharedMemoryError, OSError, ValueError, OverflowError) as exc:
+                    observed_clock, observed_at = time.monotonic(), time.time()
+                    event_elapsed = observed_clock - started
                     message = str(exc) if isinstance(exc, SharedMemoryError) else f"Shared-memory read failed: {type(exc).__name__}: {exc}"
-                    store.source_error(message)
-                    event_elapsed = time.monotonic() - started
-                    writer.error(message, event_elapsed, time.time())
+                    store.source_error(message, now=observed_at)
+                    writer.error(message, event_elapsed, observed_at)
                     result.recorded_elapsed = event_elapsed
                     result.errors += 1
                 else:
-                    observed_at = time.time()
-                    fresh = store.ingest(snapshot, observed_at=observed_at)
-                    status = store.source_status()
-                    state = "demo" if provider == "simulated-demo" and status.state == "connected" else status.state
-                    event_elapsed = time.monotonic() - started
+                    event_elapsed = observed_clock - started
+                    with store.lock:
+                        fresh = store.ingest(snapshot, observed_at=observed_at, monotonic_at=observed_clock)
+                        # Record the state at this observation. Refreshing it
+                        # later can turn fresh=True into state='stale' after a
+                        # slow ingest or process suspension, producing a file
+                        # its own reader rejects and shifting source coverage.
+                        state = store.status.state
+                    if provider == "simulated-demo" and state == "connected":
+                        state = "demo"
                     writer.snapshot(_select_snapshot(snapshot, terms, selected), event_elapsed, observed_at, state, fresh)
                     result.recorded_elapsed = event_elapsed
                     result.snapshots += 1

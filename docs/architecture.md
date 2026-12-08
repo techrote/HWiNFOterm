@@ -203,6 +203,15 @@ omitted fresh, missing or failed observation would invent held-value coverage.
 The v1 size extension writes `reason="complete", limit="size"`, retaining older
 readers' ability to recognize a completed file.
 
+Capture timestamps successful reads immediately after the provider returns,
+before copying the reading map; failed reads are stamped in the exception path.
+Ownership copying, state processing and serialization do not move that boundary.
+An observation's wall time, elapsed time and source state describe that same read;
+do not refresh its status later and accidentally write a fresh-but-stale record.
+Normal EOF retains actual elapsed time, so slow processing can make final values
+stale without moving the earlier observation or extending coverage through an
+already observed outage.
+
 `SessionReader` bounds line and catalogue sizes, rejects duplicate JSON fields,
 nonfinite numbers, invalid identities/timestamps and backwards elapsed time.
 An otherwise valid prefix without EOF is incomplete. Malformed JSON or content
@@ -212,6 +221,7 @@ this; replay exposes completion as unknown until validation finishes.
 
 Boundary regressions are in [recording limits](../tests/test_recording_limits.py),
 [exact-byte/serialization tests](../tests/test_recording_boundary_audit.py),
+[observation clock tests](../tests/test_capture_observation_clock.py),
 [interruptions](../tests/test_recording_interruptions.py) and
 [session validation](../tests/test_sessions.py).
 

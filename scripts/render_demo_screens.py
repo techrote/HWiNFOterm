@@ -135,6 +135,7 @@ def render(output: Path, *, png: bool = False) -> list[Path]:
             ("settings", "dashboard", 100, 28),
             ("cards-compact", "cards", 40, 10),
             ("recent-compact", "recent", 40, 10),
+            ("history-compact", "history", 40, 10),
             ("theme-compact", "theme", 40, 10),
         ):
             app.view, app.overlay, app.previous_frame = view, None, None

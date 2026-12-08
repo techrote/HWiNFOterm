@@ -18,7 +18,7 @@ import textwrap
 from pathlib import Path
 
 from build_portable import _normalized_text
-from verify_portable import _json_cli
+from verify_portable import _json_cli, _read_archive_bytes
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,10 +40,15 @@ def qualify(application: Path, *, python_executable: Path | None = None,
     executable = python_executable.resolve() if python_executable is not None else Path(sys.executable).resolve()
     if not application.is_file():
         raise ValueError("The extracted portable zipapp does not exist")
+    application_bytes = _read_archive_bytes(application)
+    application_hash = hashlib.sha256(application_bytes).hexdigest()
+    interpreter_hash = hashlib.sha256(executable.read_bytes()).hexdigest()
     fixture_sources = {name: _normalized_text((ROOT / "tests" / name).read_bytes()) for name in FIXTURES}
     harness_hash = hashlib.sha256(_normalized_text(Path(__file__).read_bytes())).hexdigest()
     with tempfile.TemporaryDirectory(prefix="HWiNFOterm packaged reader ") as temporary:
         root = Path(temporary)
+        frozen = root / "exact application 温度.pyz"
+        frozen.write_bytes(application_bytes)
         fixtures = root / "fixtures"
         fixtures.mkdir()
         for name, contents in fixture_sources.items():
@@ -51,7 +56,7 @@ def qualify(application: Path, *, python_executable: Path | None = None,
         child = root / "reader-child.py"
         child.write_text(textwrap.dedent(f'''\
             import io, json, sys, unittest
-            sys.path.insert(0, {str(application)!r})
+            sys.path.insert(0, {str(frozen)!r})
             import hwinfo_term
             sys.path.append({str(fixtures)!r})
             import test_reader_windows
@@ -74,20 +79,25 @@ def qualify(application: Path, *, python_executable: Path | None = None,
         report = _json_cli([str(executable), "-I", str(child)], [], root, environment)
         if any(not os.path.samefile(report["fixture_origins"][name.removesuffix(".py")], fixtures / name) for name in FIXTURES):
             raise ValueError("Packaged reader loaded fixtures outside the captured source snapshot")
+        if hashlib.sha256(frozen.read_bytes()).hexdigest() != application_hash:
+            raise ValueError("Frozen application changed during native reader qualification")
+        canonical = lambda path: os.path.normcase(os.path.realpath(path))
+        prefix = canonical(frozen) + os.sep
+        origins = report["origins"]
+        if ("hwinfo_term.hwinfo" not in origins
+                or any(not canonical(path).startswith(prefix) for path in origins.values())):
+            raise ValueError("Packaged reader imported application code outside the qualified zipapp")
     if (report.get("successful") is not True or report.get("tests_run") != len(REQUIRED_TESTS)
             or sorted(report.get("test_names", ())) != sorted(REQUIRED_TESTS) or report.get("skipped") != 0):
         raise ValueError("Packaged reader did not complete every required native fixture")
     if not os.path.samefile(report["executable"], executable):
         raise ValueError("Packaged reader used a different interpreter")
-    prefix = os.path.normcase(str(application)) + os.sep
-    origins = report["origins"]
-    if ("hwinfo_term.hwinfo" not in origins
-            or any(not os.path.normcase(path).startswith(prefix) for path in origins.values())):
-        raise ValueError("Packaged reader imported application code outside the qualified zipapp")
+    if hashlib.sha256(executable.read_bytes()).hexdigest() != interpreter_hash:
+        raise ValueError("Native interpreter changed during reader qualification")
     return {
-        "result": "pass", "application_sha256": hashlib.sha256(application.read_bytes()).hexdigest(),
+        "result": "pass", "application_sha256": application_hash,
         "version": report["version"], "python": report["python"],
-        "interpreter_sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
+        "interpreter_sha256": interpreter_hash,
         "loaded_application_modules": sorted(origins), "tests_run": report["tests_run"],
         "verified_tests": report["test_names"], "fixture_source_normalization": "UTF-8 with LF line endings",
         "fixture_source_sha256": {name: hashlib.sha256(contents).hexdigest() for name, contents in fixture_sources.items()},

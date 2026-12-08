@@ -4687,7 +4687,7 @@ class TUIApp:
             draft = self._search_tail(form["fields"][index], value_width)
             canvas.put(value_x, row_y, draft, "text.primary", "surface.tile", True, max_width=value_width)
             self._register(x + 2, row_y, box_width - 4, 1, "watch_field", index)
-        save = "[Save Enter]"
+        save = "[Save Ctrl+S]"
         cancel = "[Cancel Esc]"
         canvas.put(x + 2, y + box_height - 2, save, "status.success", "surface.raised", True)
         cancel_x = x + box_width - len(cancel) - 2
